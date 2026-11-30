@@ -1,6 +1,6 @@
 ---
 name: mcp-fleet-builder
-description: "Build or modify a chrischall service integration — by default a lean fpx (@fetchproxy/cli) skill, and a full chrischall MCP server (the ~50 *-mcp repos under ~/git on @chrischall/mcp-utils) only when the user wants one. Covers the fpx-skill-first decision, the skeleton, bearer / cookie-session / fetchproxy / rate-limited-public-API+OAuth-writes archetypes, hosting on mcp-host (claude.ai remote MCP — a registration, not a per-repo Worker; browser-bridge repos included since fetchproxy 2.1.0), bootstrap, release/CI gotchas, and how to build to what MCP clients measurably do (annotate everything, write descriptions for search, honour cancellation, never emit structuredContent or return inputRequired unconditionally) — the evidence behind those rules lives in docs/CLIENT-BEHAVIOUR.md."
+description: "Build or modify a chrischall service integration — by default a lean fpx (@fetchproxy/cli) skill, and a full chrischall MCP server (the ~50 *-mcp repos under ~/git on @chrischall/mcp-utils) only when the user wants one. Starts by checking whether the vendor already runs an official MCP (e.g. mcp.<apex>) and stops to say so if it does. Covers the fpx-skill-first decision, the skeleton, bearer / cookie-session / fetchproxy / rate-limited-public-API+OAuth-writes archetypes, hosting on mcp-host (claude.ai remote MCP — a registration, not a per-repo Worker; browser-bridge repos included since fetchproxy 2.1.0), bootstrap, release/CI gotchas, and how to build to what MCP clients measurably do (annotate everything, write descriptions for search, honour cancellation, never emit structuredContent or return inputRequired unconditionally) — the evidence behind those rules lives in docs/CLIENT-BEHAVIOUR.md."
 ---
 
 # Building a chrischall fleet MCP
@@ -8,6 +8,40 @@ description: "Build or modify a chrischall service integration — by default a 
 The fleet is ~50 sibling MCP servers under `~/git/*-mcp`, all on the same skeleton and sharing `@chrischall/mcp-utils` (generic scaffolding), `@fetchproxy/server` (browser-bridge HTTP for sites without an API), and `@chrischall/realty-core` (realty math). Build new ones the same way; don't reinvent the glue.
 
 Canonical examples to copy from: **splitwise-mcp** (bearer/direct-API archetype), **artsonia-mcp** (cookie-session / username+password archetype), **redfin-mcp** / **zillow-mcp** (fetchproxy archetype), **musicbrainz-mcp** (rate-limited public API — no-auth reads + OAuth-grant writes).
+
+## Before anything: does the vendor already run an official MCP?
+
+**Check this FIRST — before the fpx-vs-MCP decision, before any probe of the vendor's API, before
+naming a repo.** Vendors increasingly host their own remote MCP server with their own OAuth sign-in.
+When one exists, a fleet build duplicates it with a worse auth story (a pasted token instead of the
+vendor's sign-in), and every future API change lands on us instead of them. calendly-mcp was built,
+live-tested and bootstrapped as a public repo (2026-11-30) while `https://mcp.calendly.com/` already
+served the same scheduling surface plus notetaker data — and the request even said "full mcp",
+which is exactly when nobody thinks to ask.
+
+The checks, cheapest first — run ALL of them; each one alone has missed a real server:
+
+1. **Probe the conventional host:** `curl -s https://mcp.<apex>/.well-known/oauth-protected-resource`.
+   A 200 JSON body naming `authorization_servers` (and often `scopes_supported` like
+   `mcp:…:read`) is an official remote MCP; a bare `POST https://mcp.<apex>/` answering `401` with
+   `WWW-Authenticate: Bearer resource_metadata=…` confirms it. Found Calendly, Notion and Linear.
+   Try `mcp.<apex>` and `<apex>/mcp`; a 404/DNS failure proves nothing.
+2. **Search the web / the vendor's developer docs** for "<vendor> MCP server" — the vendor's own
+   announcement or docs page is the authority.
+3. **The claude.ai connector directory** (Settings → Connectors → Browse) lists vendor connectors.
+4. **The MCP registry** (`curl 'https://registry.modelcontextprotocol.io/v0/servers?search=<vendor>'`)
+   — useful for community servers, but NOT proof of absence: on 2026-11-30 it listed only
+   third-party Calendly wrappers and not Calendly's official server.
+
+Third-party wrappers (a `pipeworx`/`usefulapi`-style gateway, someone's npm package) do NOT count
+as official — note them, they don't change the plan.
+
+**If an official MCP exists: STOP and tell the user before building anything.** Name the endpoint,
+its auth and the scopes/tools you can see, and recommend connecting it (claude.ai custom connector or
+`claude mcp add --transport http <name> <url>`). Build only if the user still wants something it
+doesn't cover — and then scope the build to that GAP (a fetchproxy read the official server lacks,
+a write it doesn't offer), not a parallel copy. The fpx skill default below does not override this:
+a shell skill duplicating an official MCP is still duplication.
 
 ## Deliverable: fpx skill first, full MCP only on request
 
@@ -801,7 +835,8 @@ A new fleet repo isn't done until ALL of this exists. Each line below was a real
 
 ## New MCP — fast path
 
-0. **First: is a full MCP even wanted?** Default to shipping the fpx skill only (see *Deliverable: fpx skill first* above) — ASK if it wasn't dictated, CONFIRM if it was, and ship the fpx skill either way. Only continue this fast path once a full MCP is agreed.
+0. **First: does the vendor already run an official MCP?** Probe `mcp.<apex>/.well-known/oauth-protected-resource`, search the web/vendor docs and the connector directory (see *Before anything* above). If one exists, stop and tell the user — build only a gap they ask for.
+0b. **Then: is a full MCP even wanted?** Default to shipping the fpx skill only (see *Deliverable: fpx skill first* above) — ASK if it wasn't dictated, CONFIRM if it was, and ship the fpx skill either way. Only continue this fast path once a full MCP is agreed.
 1. **Lock the name before creating anything.** `npm view <name> version` for each candidate (and watch the similarity trap — see Gotchas); if contested, publish under `@chrischall/<name>`. Settle repo name + npm name together, THEN `gh repo create` — renaming later cascades across the repo, local dir, and every manifest.
 2. Copy a same-archetype sibling's skeleton (splitwise for bearer, redfin for fetchproxy) — packaging, tsconfig, vitest from a local clone is fine, but **pull `.github/workflows/*.yml` from a freshly-updated sibling's `origin/main`, not the local tree** (see Workflows above — a stale local clone hands you the old self-contained workflows). Then do the full **Repo bootstrap** (workflows, labels incl. `release-ready`, rulesets with the `ci-gated` status check, secrets + **Claude GitHub App install**, release-please extra-files, publish scaffold, `.mcpbignore`) — it's the part that's easy to half-do. Expect the genesis push to `main` to be direct (it puts the workflows on the default branch so PRs can run); creating the **public** repo triggers an explicit auth confirmation from the user — ask before `gh repo create --public`.
 3. Add `"@chrischall/mcp-utils"` (published `^x` once available; `file:../mcp-utils/<tarball>` pre-publish).
