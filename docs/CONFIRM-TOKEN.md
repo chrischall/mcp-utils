@@ -329,7 +329,7 @@ Refusal notes:
 A gated tool's description ends with `CONFIRM_FLOW_SENTENCE`:
 
 ```text
-Asks the user to confirm first: a confirmation prompt where the client supports one; otherwise the first call returns a preview and a confirmToken, and only a repeat call with that token proceeds (see MCP_CONFIRM_MODE).
+Asks the user to confirm first. If the client cannot prompt, the first call only previews and returns a confirmToken; only a repeat call with it proceeds.
 ```
 
 and, on a server that also returns third-party text, `CONFIRM_INJECTION_RULE`:

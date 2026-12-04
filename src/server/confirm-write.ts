@@ -49,13 +49,21 @@ import { confirmationFromEnv } from './confirm-env.js';
 import { requireConfirmationWithFallback, type SpentTokenStore } from './confirm-token.js';
 
 /**
- * The sentence a gated tool's description ends with — the wording evite,
+ * The sentence a gated tool's description ends with — first the wording evite,
  * easytable, resy, groupon, tempo, pickuppatrol, app-store-connect,
- * office-outlook and myhotlunchbox each copied verbatim. No leading space.
+ * office-outlook and myhotlunchbox each copied verbatim, now the short form:
+ * about 280 fleet tools carry it, so every character is paid hundreds of times
+ * in each tools/list. It says what the model needs: the user confirms, and on a
+ * client that cannot prompt the first call only previews and returns a token
+ * that a repeat call needs. It names no `MCP_CONFIRM_MODE` (the operator's
+ * switch, noise to the model), and it describes rather than instructs: an
+ * imperative "repeat the call with the token" could read as leave to confirm
+ * unasked, which {@link CONFIRM_INJECTION_RULE} and the phase-1 instruction
+ * forbid. No leading space.
  */
 export const CONFIRM_FLOW_SENTENCE =
-  'Asks the user to confirm first: a confirmation prompt where the client supports one; otherwise the first call '
-  + 'returns a preview and a confirmToken, and only a repeat call with that token proceeds (see MCP_CONFIRM_MODE).';
+  'Asks the user to confirm first. If the client cannot prompt, the first call only previews and returns a '
+  + 'confirmToken; only a repeat call with it proceeds.';
 
 /**
  * The prompt-injection rule for a gated tool's description (and, if wanted,

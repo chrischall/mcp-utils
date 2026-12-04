@@ -65,11 +65,25 @@ async function twoPhase(first: ConfirmWriteOptions, second: Partial<ConfirmWrite
 }
 
 describe('CONFIRM_FLOW_SENTENCE', () => {
-  it('is the sentence the fleet copied verbatim (evite, easytable, resy, groupon, tempo, pickuppatrol, asc, outlook, mhlb)', () => {
+  it('is the short form every gated tool ends with (280 fleet tools carry it)', () => {
     expect(CONFIRM_FLOW_SENTENCE).toBe(
-      'Asks the user to confirm first: a confirmation prompt where the client supports one; otherwise the first call '
-        + 'returns a preview and a confirmToken, and only a repeat call with that token proceeds (see MCP_CONFIRM_MODE).',
+      'Asks the user to confirm first. If the client cannot prompt, the first call only previews and returns a '
+        + 'confirmToken; only a repeat call with it proceeds.',
     );
+  });
+
+  it('says what the model needs (preview, token, nothing happens until the repeat) and stays under 160 characters', () => {
+    expect(CONFIRM_FLOW_SENTENCE).toMatch(/confirm first/);
+    expect(CONFIRM_FLOW_SENTENCE).toMatch(/only previews/);
+    expect(CONFIRM_FLOW_SENTENCE).toMatch(/confirmToken/);
+    expect(CONFIRM_FLOW_SENTENCE.length).toBeLessThan(160);
+  });
+
+  it('names no server setting the model cannot act on, and tells it to do nothing on its own', () => {
+    // MCP_CONFIRM_MODE is the operator's switch; in a description it is noise to the model.
+    expect(CONFIRM_FLOW_SENTENCE).not.toMatch(/MCP_[A-Z_]+/);
+    // Descriptive, not imperative: an instruction to repeat the call could read as leave to confirm unasked.
+    expect(CONFIRM_FLOW_SENTENCE).not.toMatch(/\b(repeat|call|pass|send) (it|the call|again)\b/i);
   });
 
   it('the injection rule names tool-result text and the confirmToken', () => {
