@@ -52,6 +52,7 @@ What each core module owns (see the long header docblock at the top of each `ind
 - **zod** — schema atoms + tool-annotation helpers (zod v4, raw-shape style).
 - **auth** — credential-resolver *skeletons*; per-site params are injected, nothing branches on site identity. Plus `createCachedTokenSource` (single-flight cached mint) and `signEs256Jwt`.
 - **scrape** — zero-dep string/JSON extraction for SSR pages (entity decode, balanced-bracket walking, JSON-LD/OpenGraph readers, deep shape-walkers, Cloudflare-interstitial detection, anti-XSSI guard strip). DOM-level scraping stays in `/html` (optional peer).
+- **healthcheck (and the bridge / adaptive factories in `/fetchproxy`)** — every result carries `server: { name, version }` on every arm, ok and failure, so a caller can tell which build answered. The values come from the factory's `serverInfo` option, else from what `createMcpServer` recorded in `src/internal/server-info.ts` (a `WeakMap` keyed on the instance), else `null`. The SDK's `serverInfo` is a PRIVATE field (`Server._serverInfo`, `_outboundServerInfo()` protected, SDK 2.4): do not read it — that is why `createMcpServer` records its own copy. Keep the block additive and present on every arm.
 - **session** — `SessionRegistry` (in-memory), `SessionStore` (disk, 0600/0700 perms), `TokenManager` (single-flight refresh + 401-replay), `CookieSessionManager`.
 
 ## Security posture (do not regress)

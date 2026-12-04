@@ -2426,6 +2426,35 @@ portal links to two-factor setup from every signed-in page, so a body-wide
 match on `twoFactor` reports "signed out" for every request. A library that
 guessed this would be wrong in both directions.
 
+#### Every healthcheck reports the server's name and version
+
+All three factories — `registerCredentialHealthcheckTool`,
+`registerBridgeHealthcheckTool` and `registerAdaptiveHealthcheckTool` (and the
+`run*Healthcheck` bodies behind them) — put the same block in every result, on
+the ok arm and on every failure arm:
+
+```json
+{ "ok": false, "server": { "name": "warapp-mcp", "version": "0.35.1" }, "...": "..." }
+```
+
+A failing healthcheck is exactly when you need to know which build is running,
+and before this no fleet tool said.
+
+**Where it comes from.** The SDK keeps the `McpServer`'s `serverInfo` in a
+private field, which this library does not read. Instead `createMcpServer`
+(and so `runMcp`) records the `name` / `version` it constructs the server with,
+and the factories read that record — so a server that boots through
+`createMcpServer` reports its version with **no change at all**, just the
+dependency bump. A server built some other way passes
+`serverInfo: { name, version }` (each field also overrides the recorded one;
+on the adaptive tool it is a top-level option). With neither, both fields are
+`null`: unknown, said plainly rather than guessed. `serverInfoOf(server)`
+(`/healthcheck`) reads the record for a consumer's own status tool.
+
+It is not `bridge.server_version`, which is what the bridge transport was
+configured with and appears only when a bridge exists. Never put a credential
+in `serverInfo`: it is echoed into the result verbatim.
+
 #### Two transports, one healthcheck
 
 A server that picks its transport from what is configured — credentials, so

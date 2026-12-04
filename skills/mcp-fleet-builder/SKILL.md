@@ -139,6 +139,16 @@ choice follows how the MCP actually reaches its upstream:
   started in, which a host that enumerates tools from a credential-less child
   then publishes as the truth. myatriumhealth.
 
+**A healthcheck reports the server's name and version — fleet standard.**
+Every result from all three factories carries
+`server: { name, version }` on every arm, failures included, so whoever is
+debugging can tell which build answered (warapp's gameplay session once had to
+guess 0.35.0 from 0.35.1 from the shape of an answer). Booting through
+`createMcpServer` / `runMcp` is all it takes; a server built any other way
+passes `serverInfo: { name, version }` to the factory. A hand-rolled
+healthcheck must report the same block (`serverInfoOf(server)` from
+`/healthcheck` reads it), and should become one of the factories.
+
 Do NOT classify by imports. `createFetchproxyTransport` in a repo does not mean
 the bridge is on the request path: resy constructs one EPHEMERALLY inside
 `mintTokenViaFetchproxy()` — start, one `postJson` to mint a token, close — and
