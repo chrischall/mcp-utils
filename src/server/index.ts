@@ -135,6 +135,14 @@ export interface CreateMcpServerOptions<TDeps = unknown> {
    * throws when the server is built.
    */
   maxToolInputElements?: McpServerOptions['maxToolInputElements'];
+  /**
+   * The server's MCP `instructions`, sent to the client in the `initialize`
+   * result (and `server/discover`): how to use the server's tools together,
+   * which a client puts in the model's context once per session. Use them for
+   * a workflow that spans tools, so each tool's description need not repeat
+   * it. None when omitted, as in the SDK.
+   */
+  instructions?: string;
 }
 
 /**
@@ -345,6 +353,7 @@ export async function createMcpServer<TDeps = unknown>(
     {
       supportedProtocolVersions: [...SERVER_PROTOCOL_VERSIONS],
       ...(opts.maxToolInputElements !== undefined ? { maxToolInputElements: opts.maxToolInputElements } : {}),
+      ...(opts.instructions !== undefined ? { instructions: opts.instructions } : {}),
     },
   );
   // The SDK keeps serverInfo private, so record it where the healthcheck

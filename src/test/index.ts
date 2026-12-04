@@ -46,6 +46,8 @@ export interface TestHarnessOptions {
   elicitation?: (request: ElicitRequest) => ElicitResult | Promise<ElicitResult>;
   /** The production `maxToolInputElements` cap, so a test sees what `createMcpServer` would do with it. */
   maxToolInputElements?: McpServerOptions['maxToolInputElements'];
+  /** The production `instructions`, so a test reads what `createMcpServer` would send with the client's `getInstructions()`. */
+  instructions?: string;
 }
 
 /**
@@ -76,6 +78,7 @@ export async function createTestHarness(
     {
       supportedProtocolVersions: [...SERVER_PROTOCOL_VERSIONS],
       ...(options.maxToolInputElements !== undefined ? { maxToolInputElements: options.maxToolInputElements } : {}),
+      ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
     },
   );
   surfaceToolHints(server);
