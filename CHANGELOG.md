@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.0](https://github.com/chrischall/mcp-utils/compare/v3.11.0...v3.12.0) (2026-12-04)
+
+
+### Features
+
+* **server:** shorten the confirm sentence every gated tool's description ends with ([#457](https://github.com/chrischall/mcp-utils/issues/457)) ([90e5b45](https://github.com/chrischall/mcp-utils/commit/90e5b455917026e3b93e378e1d1fce6982841daf))
+
 ## [3.11.0](https://github.com/chrischall/mcp-utils/compare/v3.10.0...v3.11.0) (2026-12-04)
 
 
