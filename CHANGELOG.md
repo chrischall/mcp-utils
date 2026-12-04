@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.10.0](https://github.com/chrischall/mcp-utils/compare/v3.9.0...v3.10.0) (2026-12-04)
+
+
+### Features
+
+* **healthcheck:** report the server's name and version in every healthcheck result ([#453](https://github.com/chrischall/mcp-utils/issues/453)) ([72ed724](https://github.com/chrischall/mcp-utils/commit/72ed724c24b3219ee22c0b54e5ab8f2c3d5ef5e2))
+
+
+### Documentation
+
+* **skill:** check for an official vendor MCP before building one ([#444](https://github.com/chrischall/mcp-utils/issues/444)) ([65cfce3](https://github.com/chrischall/mcp-utils/commit/65cfce3deb673582bc7caf4759e99387c015970a))
+* **skill:** choose the sign-in method before copying a sibling, and scaffold .env.example ([#452](https://github.com/chrischall/mcp-utils/issues/452)) ([04d40a6](https://github.com/chrischall/mcp-utils/commit/04d40a675966f8319d61e4c22b007c8f8ab784fb))
+* **skill:** exclude Claude Code's agent worktrees from every repo's vitest run ([#446](https://github.com/chrischall/mcp-utils/issues/446)) ([8d038fc](https://github.com/chrischall/mcp-utils/commit/8d038fc2fc01e96259da287bef4ba59bc9e14873))
+* **skill:** four lessons from the boardgamearena-mcp audit — confirm previews, unknown write outcomes, linear parsers, whoami PII ([#450](https://github.com/chrischall/mcp-utils/issues/450)) ([4160db8](https://github.com/chrischall/mcp-utils/commit/4160db883b99cd6e0d2bd166750fce78b3c03897))
+
 ## [3.9.0](https://github.com/chrischall/mcp-utils/compare/v3.8.1...v3.9.0) (2026-11-12)
 
 
