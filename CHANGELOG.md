@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.0](https://github.com/chrischall/mcp-utils/compare/v3.10.0...v3.11.0) (2026-12-04)
+
+
+### Features
+
+* **server:** createMcpServer takes the server's MCP instructions ([#455](https://github.com/chrischall/mcp-utils/issues/455)) ([a47173e](https://github.com/chrischall/mcp-utils/commit/a47173ef0701dab5b5e0e46297c58b2576e8958d))
+
 ## [3.10.0](https://github.com/chrischall/mcp-utils/compare/v3.9.0...v3.10.0) (2026-12-04)
 
 
