@@ -44,6 +44,7 @@ import {
 import type { Transport, CallToolResult, McpServerOptions } from '@modelcontextprotocol/server';
 import { McpToolError, messageOf, redactSecrets } from '../errors/index.js';
 import { errorResult } from '../response/index.js';
+import { recordServerInfo } from '../internal/server-info.js';
 
 export * from './confirmation.js';
 export * from './confirm-token.js';
@@ -346,6 +347,11 @@ export async function createMcpServer<TDeps = unknown>(
       ...(opts.maxToolInputElements !== undefined ? { maxToolInputElements: opts.maxToolInputElements } : {}),
     },
   );
+  // The SDK keeps serverInfo private, so record it where the healthcheck
+  // factories can read it: every `<prefix>_healthcheck` then reports the
+  // running server's name and version with no change in the consumer
+  // (`src/internal/server-info.ts`). Before the registrars, which may read it.
+  recordServerInfo(server, { name: opts.name, version: opts.version });
 
   // Before the registrars run, so every tool they register is wrapped.
   if (opts.surfaceHints !== false) surfaceToolHints(server);

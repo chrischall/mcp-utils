@@ -14,7 +14,56 @@ import { truncateErrorMessage, messageOf, errorKindOf, errorStatusOf } from '../
 import type { McpToolErrorKind } from '../errors/index.js';
 import { EdgeBlockedError, detectEdgeBlock } from '../http/index.js';
 import { edgeBlockOf } from '../internal/edge-block.js';
+import { serverInfoOf } from '../internal/server-info.js';
+import type { ServerInfo } from '../internal/server-info.js';
 import { z } from 'zod';
+
+export { serverInfoOf };
+export type { ServerInfo } from '../internal/server-info.js';
+
+/**
+ * The `server` block every fleet healthcheck result carries — credential,
+ * bridge and adaptive alike, on the ok arm and every failure arm: which server
+ * answered, and which build of it. A failing healthcheck is exactly when the
+ * build matters (a hosted connector's operator could not tell 0.35.0 from
+ * 0.35.1 with any tool it had).
+ *
+ * Read from {@link HealthcheckServerInfoOption.serverInfo} first, then from
+ * what `createMcpServer` recorded at construction, so a consumer booting
+ * through `createMcpServer` / `runMcp` gets it with no change. `null` means
+ * neither source named it (a server built by hand with no option), reported
+ * rather than guessed. The SDK's own copy is a private field and is never read.
+ *
+ * Distinct from the bridge block's `server_version`, which is what the bridge
+ * transport was configured with and is present only when a bridge exists.
+ */
+export interface HealthcheckServerBlock {
+  name: string | null;
+  version: string | null;
+}
+
+/** The option every healthcheck factory takes to name its server explicitly. */
+export interface HealthcheckServerInfoOption {
+  /**
+   * The running server's name and version, for a server NOT built by
+   * `createMcpServer` (which records them itself), or to override what it
+   * recorded. Each field wins over the recorded one on its own. Never put a
+   * credential here: it is echoed into the result verbatim.
+   */
+  serverInfo?: Partial<ServerInfo>;
+}
+
+/** The {@link HealthcheckServerBlock} for `server`, honouring an explicit option. */
+export function healthcheckServerInfo(
+  server: object,
+  explicit?: Partial<ServerInfo>,
+): HealthcheckServerBlock {
+  const recorded = serverInfoOf(server);
+  return {
+    name: explicit?.name ?? recorded?.name ?? null,
+    version: explicit?.version ?? recorded?.version ?? null,
+  };
+}
 
 /**
  * Ladder arms for {@link registerCredentialHealthcheckTool}. Ordered by the
@@ -60,7 +109,7 @@ export interface CredentialState {
  * `prefix`, `hostLabel`, the optional `probePath`, and the two functions that
  * reach the outside world (`resolveCredential`, `probeFn`).
  */
-export interface RegisterCredentialHealthcheckToolArgs {
+export interface RegisterCredentialHealthcheckToolArgs extends HealthcheckServerInfoOption {
   /**
    * The `McpServer` to register the tool on — the same type
    * `RegisterBridgeHealthcheckToolArgs` takes. NOT a structural
@@ -136,6 +185,8 @@ export interface RegisterCredentialHealthcheckToolArgs {
  */
 export interface CredentialHealthcheckResult {
   ok: boolean;
+  /** Which server answered, and which build — on every arm. */
+  server: HealthcheckServerBlock;
   credential: { source: string | null; resolved: boolean; detail?: Record<string, unknown> };
   probe: { url?: string; elapsed_ms: number; status?: number };
   error?: { kind: string; message: string; detail?: Record<string, unknown> };
@@ -230,6 +281,8 @@ export async function runCredentialHealthcheck(
   args: RegisterCredentialHealthcheckToolArgs,
 ): Promise<HealthcheckToolResult> {
   const { prefix, hostLabel, probePath, resolveCredential, probeFn, classifyThrown, hints } = args;
+  // Every arm below carries it: a failing healthcheck is when the build matters.
+  const server = healthcheckServerInfo(args.server, args.serverInfo);
   const probeUrl = probePath
     ? `https://${hostLabel}${probePath.startsWith('/') ? '' : '/'}${probePath}`
     : undefined;
@@ -270,6 +323,7 @@ export async function runCredentialHealthcheck(
           : undefined);
     const result: CredentialHealthcheckResult = {
       ok: false,
+      server,
       // Still false, and still no source: a classification explains WHY
       // nothing resolved, it does not invent a credential that did.
       credential: { source: null, resolved: false },
@@ -312,6 +366,7 @@ export async function runCredentialHealthcheck(
   if (!credential.resolved) {
     const result: CredentialHealthcheckResult = {
       ok: false,
+      server,
       credential,
       probe: { elapsed_ms: 0 },
       error: { kind: 'no_credential', message: 'no credential source resolved' },
@@ -395,6 +450,7 @@ export async function runCredentialHealthcheck(
 
   const result: CredentialHealthcheckResult = {
     ok: error === undefined,
+    server,
     credential,
     probe: {
       ...(probeUrl ? { url: probeUrl } : {}),

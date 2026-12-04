@@ -1005,6 +1005,14 @@ export function bridgeErrorInfo(err: unknown): BridgeErrorInfo {
 export interface BridgeHealthcheckResult {
   ok: boolean;
   /**
+   * Which server answered, and which build — on every arm, the direct leg
+   * included. The same block the credential arm carries
+   * (`HealthcheckServerBlock`). Not to be confused with `bridge.server_version`,
+   * which is what the bridge transport was configured with and is absent when
+   * no bridge exists.
+   */
+  server: HealthcheckServerBlock;
+  /**
    * The bridge projection. Present whenever a bridge transport exists —
    * always, except on the direct leg of a {@link RegisterBridgeHealthcheckToolArgs.path}
    * consumer, where no bridge has been built. `session_state` /
@@ -1091,7 +1099,7 @@ export interface HealthcheckPath {
 export type BridgeHealthcheckTransport = Pick<FetchproxyTransport, 'runProbe' | 'status'>;
 
 /** Options for {@link registerBridgeHealthcheckTool}. */
-export interface RegisterBridgeHealthcheckToolArgs {
+export interface RegisterBridgeHealthcheckToolArgs extends HealthcheckServerInfoOption {
   /** The `McpServer` to register the tool on. */
   server: McpServer;
   /** Tool-name + host-banner prefix, e.g. `'compass'` → `compass_healthcheck`. */
@@ -1574,6 +1582,7 @@ export async function runBridgeHealthcheck(
 
   const result: BridgeHealthcheckResult = {
     ok,
+    server: healthcheckServerInfo(args.server, args.serverInfo),
     ...(bridge ? { bridge } : {}),
     ...(pathNow ? { transport: pathNow } : {}),
     probe,
@@ -1621,13 +1630,18 @@ export function registerBridgeHealthcheckTool(args: RegisterBridgeHealthcheckToo
  * a live API is not a compatibility shim, which is why it stayed.
  */
 export type {
+  HealthcheckServerBlock,
+  HealthcheckServerInfoOption,
   HealthcheckToolResult,
   RegisterCredentialHealthcheckToolArgs,
 } from '../healthcheck/index.js';
 
 import {
   credentialHealthcheckDescription,
+  healthcheckServerInfo,
   runCredentialHealthcheck,
+  type HealthcheckServerBlock,
+  type HealthcheckServerInfoOption,
   type HealthcheckToolResult,
   type RegisterCredentialHealthcheckToolArgs,
 } from '../healthcheck/index.js';
@@ -1640,7 +1654,7 @@ import { z } from 'zod';
  * the three fields the tool itself owns (`server`, `prefix`, `hostLabel`), so
  * a server adopting this does not restate them.
  */
-export interface RegisterAdaptiveHealthcheckToolArgs {
+export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerInfoOption {
   server: RegisterBridgeHealthcheckToolArgs['server'];
   /** Tool-name prefix; the tool is `${prefix}_healthcheck`. */
   prefix: string;
@@ -1652,8 +1666,10 @@ export interface RegisterAdaptiveHealthcheckToolArgs {
    * moment somebody asks.
    */
   usingBridge: () => boolean;
-  bridge: Omit<RegisterBridgeHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel'>;
-  credential: Omit<RegisterCredentialHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel'>;
+  /** The bridge arm's options. `serverInfo` is the tool's, set once at the top level. */
+  bridge: Omit<RegisterBridgeHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo'>;
+  /** The credential arm's options. `serverInfo` is the tool's, set once at the top level. */
+  credential: Omit<RegisterCredentialHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo'>;
 }
 
 /**
@@ -1687,7 +1703,9 @@ export interface RegisterAdaptiveHealthcheckToolArgs {
  * });
  */
 export function registerAdaptiveHealthcheckTool(args: RegisterAdaptiveHealthcheckToolArgs): void {
-  const { server, prefix, hostLabel, usingBridge, bridge, credential } = args;
+  const { server, prefix, hostLabel, usingBridge, bridge, credential, serverInfo } = args;
+  // Both arms report the same `server` block; the option is the tool's.
+  const named = serverInfo !== undefined ? { serverInfo } : {};
 
   server.registerTool(
     `${prefix}_healthcheck`,
@@ -1707,8 +1725,8 @@ export function registerAdaptiveHealthcheckTool(args: RegisterAdaptiveHealthchec
     },
     async () =>
       usingBridge()
-        ? runBridgeHealthcheck({ server, prefix, hostLabel, ...bridge })
-        : runCredentialHealthcheck({ server, prefix, hostLabel, ...credential }),
+        ? runBridgeHealthcheck({ server, prefix, hostLabel, ...bridge, ...named })
+        : runCredentialHealthcheck({ server, prefix, hostLabel, ...credential, ...named }),
   );
 }
 
