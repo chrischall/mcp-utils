@@ -142,6 +142,12 @@ limit before the input schema runs. Off when omitted, as in the SDK; set it
 above the largest arguments your tools legitimately accept. `createTestHarness`
 takes the same option.
 
+`instructions` sets the server's MCP instructions, sent to the client at
+`initialize`: how the server's tools fit together (a workflow that spans
+them), which a client puts in the model's context once per session, so each
+tool's description need not repeat it. None when omitted, as in the SDK.
+`createTestHarness` takes it too; read it back with `client.getInstructions()`.
+
 For a mutating tool, `requireConfirmation` uses the 2026-07-28 stateless
 multi-round-trip flow instead of a caller-supplied `confirm` argument. Return
 its result when defined; `undefined` means the client accepted the elicitation

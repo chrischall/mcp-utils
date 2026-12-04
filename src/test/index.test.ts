@@ -88,6 +88,15 @@ describe('createTestHarness', () => {
     }
   });
 
+  it('sends the production instructions, so a test reads them with getInstructions()', async () => {
+    const h = await createTestHarness(registerEcho, { instructions: 'Plan, then confirm.' });
+    try {
+      expect(h.client.getInstructions()).toBe('Plan, then confirm.');
+    } finally {
+      await h.close();
+    }
+  });
+
   it('callTool defaults arguments to an empty object', async () => {
     const h = await createTestHarness(registerEcho);
     try {

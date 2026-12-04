@@ -132,6 +132,30 @@ describe('createMcpServer', () => {
     await server.close();
   });
 
+  describe('instructions', () => {
+    async function instructionsOf(server: McpServer): Promise<string | undefined> {
+      const client = new Client({ name: 'c', version: '0' });
+      const [ct, st] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(st), client.connect(ct)]);
+      try {
+        return client.getInstructions();
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    }
+
+    it('sends the instructions to the client at initialize', async () => {
+      const server = await createMcpServer({ name: 'x', version: '0', tools: [], instructions: 'Plan, then confirm.' });
+      expect(await instructionsOf(server)).toBe('Plan, then confirm.');
+    });
+
+    it('sends none when omitted, as in the SDK', async () => {
+      const server = await createMcpServer({ name: 'x', version: '0', tools: [] });
+      expect(await instructionsOf(server)).toBeUndefined();
+    });
+  });
+
   describe('maxToolInputElements', () => {
     const countReg: ToolRegistrar = (server) => {
       server.registerTool(
