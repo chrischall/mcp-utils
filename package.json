@@ -59,6 +59,10 @@
     "./convert": {
       "import": "./dist/convert/index.js",
       "types": "./dist/convert/index.d.ts"
+    },
+    "./mint": {
+      "import": "./dist/mint/index.js",
+      "types": "./dist/mint/index.d.ts"
     }
   },
   "files": [

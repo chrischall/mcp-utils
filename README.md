@@ -34,7 +34,7 @@ import light:
 
 | Import | Contents |
 | --- | --- |
-| `@chrischall/mcp-utils` | core barrel: `server` + `response` + `errors` + `config` + `fs` + `http` + `cancel` + `caller` + `concurrency` + `dates` + `zod` + `auth` + `scrape` |
+| `@chrischall/mcp-utils` | core barrel: `server` + `response` + `errors` + `config` + `fs` + `http` + `cancel` + `caller` + `concurrency` + `dates` + `zod` + `auth` + `scrape` + `mint` |
 | `@chrischall/mcp-utils/session` | session registry, session store, state persistence, token manager, cookie-session manager |
 | `@chrischall/mcp-utils/fetchproxy` | fetchproxy transport adapter, bot-wall / retry / concurrency helpers |
 | `@chrischall/mcp-utils/healthcheck` | credential-style healthcheck factory (no fetchproxy peer needed) |
@@ -44,6 +44,7 @@ import light:
 | `@chrischall/mcp-utils/html` | opt-in HTML scraping helpers (needs `node-html-parser`) |
 | `@chrischall/mcp-utils/convert` | attachments → model-readable content: PDF → Markdown or page images, .xlsx/.xlsm → one CSV per sheet, .pptx → per-slide Markdown plus embedded pictures; hostile-input caps, never a silent cut (optional peers `unpdf`, `exceljs`, `fflate`, `fast-xml-parser`, `@napi-rs/canvas`, loaded per format) |
 | `@chrischall/mcp-utils/rich` | message bodies: tolerant HTML parse → sanitised HTML / plain text / Markdown / links (hidden content dropped), and Markdown → safe HTML for sending (no dependencies) |
+| `@chrischall/mcp-utils/mint` | `_meta.mint` context-group hints for mcp-host: the domain/intent vocabulary, a per-domain `mintMeta` builder, `withMintMeta`, and `validateMintHint` (zero-dep; also in the core barrel) |
 | `@chrischall/mcp-utils/scrape` | convenience alias for the zero-dep `scrape` module (also in the core barrel) |
 | `@chrischall/mcp-utils/test` | in-memory test harness for tool registration |
 
@@ -1680,6 +1681,37 @@ attribute walk to its `>`, other scripts' bodies skipped to their `</script` —
 so a page of withheld `>`/`</script>` cannot make it backtrack (the regex it
 replaces took 27 s on 54 KB); the `id` match is exact, and a body over
 `NEXT_DATA_MAX_CHARS` (16 Mi chars, `maxChars` to change) is refused unparsed.
+
+### `mint` — `_meta.mint` context-group hints (zero-dep)
+
+The hints an mcp-host-hosted MCP publishes on each tool (`_meta.mint`): which
+canonical group the tool belongs to, which question it answers, whether it is
+the group's canonical read for that question, and the names of its subject and
+date-range arguments. The vocabulary is mcp-host's contract
+(`packages/core/src/mint-hints.ts`), restated once here so fleet repos stop
+copying it into `src/tools/hints.ts`. In the core barrel and on `/mint`.
+
+```ts
+import { mintMeta, validateMintHint } from '@chrischall/mcp-utils/mint';
+
+export const familyMeta = mintMeta('family');
+
+server.registerTool('x_list_events', {
+  description: '…',
+  inputSchema: { startDate: z.string(), endDate: z.string(), view: z.enum(['full', 'brief']).optional() },
+  annotations: { readOnlyHint: true },
+  _meta: familyMeta('whats-on', { canonical: true, when: { start: 'startDate', end: 'endDate' }, aliases: ['calendar'] }),
+}, handler);
+
+// in a hints test, over tools/list:
+expect(validateMintHint(tool._meta?.mint, { inputProperties: tool.inputSchema.properties, readOnly: tool.annotations?.readOnlyHint === true })).toEqual([]);
+```
+
+- **`MINT_DOMAINS`** / `MintDomain`, **`MINT_INTENTS`** / `MintIntent`, **`MINT_READ_INTENTS`** / `MintReadIntent` (the only intents `canonical` means anything on), **`MINT_HINT_KEYS`**, **`MAX_MINT_ALIASES`** (8), **`MAX_MINT_ALIAS_LENGTH`** (40).
+- **`MintHint<D>`**, `MintWhen`, `MintHintExtra`, **`MintMeta<D>`** (`{ mint: MintHint<D> }`, a type alias so it fits the SDK's `_meta`).
+- **`mintMeta(domain)`** → `(intent, extra?) => { mint }`: keys in contract order, `undefined` extras omitted, `when`/`aliases` copied. Does not validate.
+- **`withMintMeta(existing, hint)`** — `existing` `_meta` plus the `mint` key (replaced outright); never mutates.
+- **`validateMintHint(hint, { inputProperties?, readOnly? })`** → `string[]` of problems: non-object, unknown keys, missing/unknown `domain`/`intent`, `canonical` not `true` / not on a read intent / on a non-read-only tool, `subject`/`when` not non-empty argument names (or not in `inputProperties`), `aliases` empty, over 8, not 1–40 chars, or not lowercase. The host drops an invalid field silently, so this is where mistakes surface.
 
 ### `zod` — schema atoms
 
