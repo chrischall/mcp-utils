@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.0](https://github.com/chrischall/mcp-utils/compare/v3.12.0...v3.13.0) (2026-12-05)
+
+
+### Features
+
+* fleet centralization kit — mint hints, brief view, test contract kit, presets ([#459](https://github.com/chrischall/mcp-utils/issues/459)) ([c51c998](https://github.com/chrischall/mcp-utils/commit/c51c99801a6edcb9fd899b2e2baa458db5ec471a))
+
 ## [3.12.0](https://github.com/chrischall/mcp-utils/compare/v3.11.0...v3.12.0) (2026-12-04)
 
 
