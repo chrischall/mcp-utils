@@ -437,6 +437,19 @@ registerBatchTool(server, { name: 'sw_batch' }); // after the writes: its descri
 ] }
 ```
 
+**`_meta`, annotations and ungated writes.** A definition's `_meta` (e.g. the
+`_meta.mint` hint) goes onto the registered tool, and its `annotations` merge
+key by key over the default (`readOnlyHint: false, destructiveHint: true,
+openWorldHint: true`), so `{ destructiveHint: false }` is enough for an additive
+write. `gate: false` registers the single tool without the confirm gate — no
+`confirmToken`, no confirm sentence, plan → execute at once — for a write that
+reaches nobody else but should still be a batch op, under the batch's one
+approval. `registerBatchTool` and `registerConfirmTool` take `_meta` and
+`annotations` too, as do `registerSessionTools` and the healthcheck factories
+(`registerCredentialHealthcheckTool`, `registerBridgeHealthcheckTool`,
+`registerAdaptiveHealthcheckTool`). None of them needs a Proxy or a patched
+`registerTool` any more.
+
 Every op is validated before anything is previewed; ops without refs are
 planned and bound by their gates, ops with refs by their arguments (shown as
 `<expense_id from op 0>`) and planned when they run. One gate covers the list,
@@ -1873,6 +1886,12 @@ registerSessionTools(server, registry, {
     'extension is signed into; to read a different account, sign that tab into it.',
 });
 ```
+
+`_meta` puts one `_meta` (the mint hint) on all three tools, and
+`annotations: { register?, setActive?, context? }` merges per tool over the
+defaults — e.g. `{ register: { destructiveHint: false }, setActive: {
+destructiveHint: false } }` for a label-only registry, where neither write
+destroys anything.
 
 Includes `SessionStore`, `normalizeOrigin`, `AuthMode`, and `TokenManager`
 (with `TOKEN_REFRESH_SKEW_MS` for proactive refresh).

@@ -54,6 +54,7 @@ import { readEnvVar } from '../config/index.js';
 import { McpToolError } from '../errors/index.js';
 import { ApiError, EdgeBlockedError, RateLimitedError, RequestTimeoutError, decodeJwtExp } from '../http/index.js';
 import { responseEdgeBlock } from '../internal/edge-block.js';
+import { applyToolOverrides, type ToolAnnotationOverrides } from '../internal/tool-overrides.js';
 
 export {
   looksLikeLoginPage,
@@ -65,6 +66,7 @@ export {
 import { withFileLock, withFileLockSync } from './file-lock.js';
 import { writeFileAtomicSync } from './atomic-write.js';
 export { withFileLock, withFileLockSync, type FileLockOptions } from './file-lock.js';
+export type { ToolAnnotationOverrides, ToolConfigOverrides } from '../internal/tool-overrides.js';
 
 // ===========================================================================
 // 1. In-memory SessionRegistry + MCP tools
@@ -254,6 +256,22 @@ export interface RegisterSessionToolsOptions {
     setActive?: string;
     context?: string;
   };
+  /**
+   * `_meta` for all three tools, e.g. the `_meta.mint` hint. Replaces the
+   * Proxy over `registerTool` redfin, zillow, homes and compass used to add it.
+   */
+  _meta?: Record<string, unknown>;
+  /**
+   * Per-tool annotations, merged key by key over the defaults. E.g.
+   * `{ register: { destructiveHint: false }, setActive: { destructiveHint: false } }`
+   * for a label-only registry, where neither write destroys anything (redfin's
+   * `withAdditiveSessionWrites`).
+   */
+  annotations?: {
+    register?: ToolAnnotationOverrides;
+    setActive?: ToolAnnotationOverrides;
+    context?: ToolAnnotationOverrides;
+  };
 }
 
 /** The trio's descriptions for a {@link RegisterSessionToolsOptions.routing} mode. */
@@ -330,10 +348,11 @@ export function registerSessionTools(
   const label = opts.serviceLabel ?? prefix;
   const ctxTool = `${prefix}_get_session_context`;
   const text = sessionToolDescriptions(prefix, label, opts);
+  const over = (tool: 'register' | 'setActive' | 'context') => ({ _meta: opts._meta, annotations: opts.annotations?.[tool] });
 
   server.registerTool(
     `${prefix}_register_session`,
-    {
+    applyToolOverrides({
       title: `Register a signed-in ${label} session`,
       description: text.register,
       annotations: {
@@ -357,7 +376,7 @@ export function registerSessionTools(
           .default(false)
           .describe('When true, immediately make the newly-registered session the active one.'),
       }),
-    },
+    }, over('register')),
     async ({ account_identity, auth_expires_at, mark_active }) => {
       // Pass `auth_expires_at` through as-is: `undefined` means "keep existing",
       // never coerce with `?? null` (that would wipe a prior expiry).
@@ -371,7 +390,7 @@ export function registerSessionTools(
 
   server.registerTool(
     `${prefix}_set_active_session`,
-    {
+    applyToolOverrides({
       title: `Set the active ${label} session`,
       description: text.setActive,
       annotations: {
@@ -383,7 +402,7 @@ export function registerSessionTools(
       inputSchema: z.object({
         session_id: z.string().min(1).describe('Session id to make active.'),
       }),
-    },
+    }, over('setActive')),
     async ({ session_id }) => {
       if (!registry.setActive(session_id)) {
         throw new Error(`Unknown session_id "${session_id}". Call ${ctxTool} to see registered sessions.`);
@@ -397,7 +416,7 @@ export function registerSessionTools(
 
   server.registerTool(
     ctxTool,
-    {
+    applyToolOverrides({
       title: `List all registered ${label} sessions`,
       description: text.context,
       annotations: {
@@ -407,7 +426,7 @@ export function registerSessionTools(
         openWorldHint: false,
       },
       inputSchema: z.object({}),
-    },
+    }, over('context')),
     async () => textResult(registry.getContext()),
   );
 }

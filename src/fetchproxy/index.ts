@@ -65,6 +65,7 @@ import type { Capability } from '@fetchproxy/protocol';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { truncateErrorMessage, messageOf, isTimeoutError } from '../errors/index.js';
 import { edgeBlockOf } from '../internal/edge-block.js';
+import { applyToolOverrides, type ToolConfigOverrides } from '../internal/tool-overrides.js';
 
 // ---------------------------------------------------------------------------
 // Re-exports — single import site for the bridge primitives (design: re-export,
@@ -1125,7 +1126,7 @@ export interface HealthcheckPath {
 export type BridgeHealthcheckTransport = Pick<FetchproxyTransport, 'runProbe' | 'status'>;
 
 /** Options for {@link registerBridgeHealthcheckTool}. */
-export interface RegisterBridgeHealthcheckToolArgs extends HealthcheckServerInfoOption {
+export interface RegisterBridgeHealthcheckToolArgs extends HealthcheckServerInfoOption, ToolConfigOverrides {
   /** The `McpServer` to register the tool on. */
   server: McpServer;
   /** Tool-name + host-banner prefix, e.g. `'compass'` → `compass_healthcheck`. */
@@ -1629,7 +1630,7 @@ export async function runBridgeHealthcheck(
 export function registerBridgeHealthcheckTool(args: RegisterBridgeHealthcheckToolArgs): void {
   args.server.registerTool(
     `${args.prefix}_healthcheck`,
-    {
+    applyToolOverrides({
       title: 'Verify the ContextMint Bridge connection end-to-end',
       description: `${bridgeHealthcheckDescription(args.hostLabel, args.probePath)} Call this when a real tool fails and you want to know which hop broke.`,
       annotations: {
@@ -1639,7 +1640,7 @@ export function registerBridgeHealthcheckTool(args: RegisterBridgeHealthcheckToo
         openWorldHint: true,
       },
       inputSchema: z.object({}),
-    },
+    }, { _meta: args._meta, annotations: args.annotations }),
     async () => runBridgeHealthcheck(args),
   );
 }
@@ -1660,6 +1661,8 @@ export type {
   HealthcheckServerInfoOption,
   HealthcheckToolResult,
   RegisterCredentialHealthcheckToolArgs,
+  ToolAnnotationOverrides,
+  ToolConfigOverrides,
 } from '../healthcheck/index.js';
 
 import {
@@ -1680,7 +1683,7 @@ import { z } from 'zod';
  * the three fields the tool itself owns (`server`, `prefix`, `hostLabel`), so
  * a server adopting this does not restate them.
  */
-export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerInfoOption {
+export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerInfoOption, ToolConfigOverrides {
   server: RegisterBridgeHealthcheckToolArgs['server'];
   /** Tool-name prefix; the tool is `${prefix}_healthcheck`. */
   prefix: string;
@@ -1693,9 +1696,9 @@ export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerIn
    */
   usingBridge: () => boolean;
   /** The bridge arm's options. `serverInfo` is the tool's, set once at the top level. */
-  bridge: Omit<RegisterBridgeHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo'>;
+  bridge: Omit<RegisterBridgeHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo' | '_meta' | 'annotations'>;
   /** The credential arm's options. `serverInfo` is the tool's, set once at the top level. */
-  credential: Omit<RegisterCredentialHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo'>;
+  credential: Omit<RegisterCredentialHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo' | '_meta' | 'annotations'>;
 }
 
 /**
@@ -1735,7 +1738,7 @@ export function registerAdaptiveHealthcheckTool(args: RegisterAdaptiveHealthchec
 
   server.registerTool(
     `${prefix}_healthcheck`,
-    {
+    applyToolOverrides({
       title: 'Verify this server can reach its upstream',
       description:
         `Reports which hop is broken when a real tool fails, for whichever path this server is actually using. ` +
@@ -1748,7 +1751,7 @@ export function registerAdaptiveHealthcheckTool(args: RegisterAdaptiveHealthchec
         openWorldHint: true,
       },
       inputSchema: z.object({}),
-    },
+    }, { _meta: args._meta, annotations: args.annotations }),
     async () =>
       usingBridge()
         ? runBridgeHealthcheck({ server, prefix, hostLabel, ...bridge, ...named })
