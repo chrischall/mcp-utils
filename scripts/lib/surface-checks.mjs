@@ -49,7 +49,9 @@
  * the tsc output wins whenever it is present. The dead-declaration check
  * still searches the bundle too: a declared knob that only a dependency reads
  * is live. Only LITERAL keys are visible —
- * `readEnvVar(\`${PREFIX}_TOKEN\`)` is not — and a var documented only in a
+ * `readEnvVar(\`${PREFIX}_TOKEN\`)` is not; the one computed-name reader the
+ * library ships, createEnvSessionCache, is followed through its literal
+ * `envPrefix` option — and a var documented only in a
  * README is invisible too (SKILL.md), which is why every check here WARNS and
  * only `--strict` turns them into a failure.
  *
@@ -143,9 +145,21 @@ const Q = '[\'"`]';
 const OPTIONAL_READERS = new RegExp(`\\b(?:readEnvVar|parseBoolEnv|readPortEnv|readIntEnv|readTtlMsEnv)\\d*\\s*\\(\\s*${Q}(${KEY})${Q}`, 'g');
 const REQUIRED_READERS = new RegExp(`\\brequireEnvVar\\d*\\s*\\(\\s*${Q}(${KEY})${Q}`, 'g');
 const PROCESS_ENV = new RegExp(`\\bprocess\\.env(?:\\.(${KEY})\\b|\\[\\s*${Q}(${KEY})${Q}\\s*\\])`, 'g');
+// createEnvSessionCache({ envPrefix: 'X' }) (3.13.0) reads X_SESSION_CACHE and
+// X_SESSION_FILE through computed names (`${opts.envPrefix}_SESSION_CACHE`),
+// so neither is a literal anywhere. Match the literal stem on the option —
+// esbuild's minifier keeps property names but not the function's — and only
+// in source that holds createEnvSessionCache itself: its name (tsc output, an
+// unminified bundle) or its computed `_SESSION_CACHE` template (a minified
+// bundle). Another library's `envPrefix` option on its own reads nothing.
+const ENV_PREFIX_OPTION = new RegExp(`\\benvPrefix\\s*:\\s*${Q}([A-Z][A-Z0-9_]*)${Q}`, 'g');
+const ENV_SESSION_CACHE = /\bcreateEnvSessionCache\d*\b|\}_SESSION_CACHE`/;
+const ENV_SESSION_CACHE_SUFFIXES = ['_SESSION_CACHE', '_SESSION_FILE'];
 
 /**
- * Literal env keys the code reads, and how.
+ * Literal env keys the code reads, and how — plus the two keys a
+ * createEnvSessionCache call with a literal `envPrefix` reads (optionally:
+ * `<P>_SESSION_CACHE` defaults on, `<P>_SESSION_FILE` to the state dir).
  * @param {string} text built source
  * @returns {Map<string, { required: boolean, optional: boolean }>}
  */
@@ -159,6 +173,11 @@ export function collectEnvReads(text) {
   for (const m of text.matchAll(OPTIONAL_READERS)) mark(m[1], 'optional');
   for (const m of text.matchAll(REQUIRED_READERS)) mark(m[1], 'required');
   for (const m of text.matchAll(PROCESS_ENV)) mark(m[1] ?? m[2], 'optional');
+  if (ENV_SESSION_CACHE.test(text)) {
+    for (const m of text.matchAll(ENV_PREFIX_OPTION)) {
+      for (const suffix of ENV_SESSION_CACHE_SUFFIXES) mark(`${m[1]}${suffix}`, 'optional');
+    }
+  }
   return reads;
 }
 
@@ -266,7 +285,9 @@ export function envDriftFindings({ code, manifest, serverJson, mcpJson }) {
       }
     }
     for (const d of s.decls) {
-      if (isIgnoredKey(d.name) || mentions(code.text, d.name)) continue;
+      // `code.reads` too: a key read through a computed name
+      // (createEnvSessionCache's envPrefix) is never a literal in the text.
+      if (isIgnoredKey(d.name) || code.reads.has(d.name) || mentions(code.text, d.name)) continue;
       out.push({
         check: 'env', code: 'env-dead', subject: d.name, file: s.file,
         message: `${d.name} is declared in ${s.file} ${s.where} but the built server never reads it.`,
