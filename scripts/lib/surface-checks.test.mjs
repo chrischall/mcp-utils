@@ -555,3 +555,109 @@ describe('an ignored "mcp" key that names the default', () => {
     expect(fs[0].message).not.toMatch(/harmless today/);
   });
 });
+
+// createEnvSessionCache (3.13.0) reads `${envPrefix}_SESSION_CACHE` and
+// `${envPrefix}_SESSION_FILE` through computed names, so a server that adopted
+// it no longer has either key as a literal. The fixtures are real compiler
+// output for a consumer calling it with `envPrefix: 'EVITE'`, trimmed.
+describe('env reads through createEnvSessionCache envPrefix', () => {
+  // tsc: the import keeps the name, the call keeps the source's quotes.
+  const TSC = `import { createEnvSessionCache, credentialBinding } from '@chrischall/mcp-utils/session';
+export function sessionCache(email) {
+    return createEnvSessionCache({
+        envPrefix: 'EVITE',
+        subdir: '.evite-mcp',
+        boundTo: credentialBinding('evite', email),
+        validate: (raw) => (raw && typeof raw === 'object' ? raw : null),
+    });
+}`;
+  // esbuild --bundle: the library inlined (computed names), the call in double quotes.
+  const BUNDLE = `var ENV_STEM = /^[A-Z][A-Z0-9_]*$/;
+function createEnvSessionCache(opts) {
+  if (!ENV_STEM.test(opts.envPrefix)) {
+    throw new Error(\`envPrefix \${JSON.stringify(opts.envPrefix)} must be an env-var stem like "CROWNTOWN".\`);
+  }
+  const env = opts.env ?? process.env;
+  if (!parseBoolEnv(\`\${opts.envPrefix}_SESSION_CACHE\`, { env, default: true }))
+    return null;
+  if (opts.boundTo === null) return null;
+  return createFileStatePersistence({
+    filePath: resolveStateFile({
+      env,
+      envVar: \`\${opts.envPrefix}_SESSION_FILE\`,
+      subdir: opts.subdir,
+      fileName: opts.fileName ?? "session.json"
+    }),
+    boundTo: opts.boundTo,
+    validate: opts.validate
+  });
+}
+
+// src/cache.ts
+function sessionCache(email) {
+  return createEnvSessionCache({
+    envPrefix: "EVITE",
+    subdir: ".evite-mcp",
+    boundTo: credentialBinding("evite", email),
+    validate: (raw) => raw && typeof raw === "object" ? raw : null
+  });
+}`;
+  // esbuild --bundle --minify: every name mangled, property names kept.
+  const MINIFIED = 'var Re=/^[A-Z][A-Z0-9_]*$/;function b(e){if(!Re.test(e.envPrefix))throw new Error(`envPrefix ${JSON.stringify(e.envPrefix)} must be an env-var stem like "CROWNTOWN".`);let t=e.env??process.env;return!v(`${e.envPrefix}_SESSION_CACHE`,{env:t,default:!0})||e.boundTo===null?null:S({filePath:M({env:t,envVar:`${e.envPrefix}_SESSION_FILE`,subdir:e.subdir,fileName:e.fileName??"session.json"}),boundTo:e.boundTo,validate:e.validate})}function Br(e){return b({envPrefix:"EVITE",subdir:".evite-mcp",boundTo:x("evite",e),validate:t=>t&&typeof t=="object"?t:null})}';
+  const OPTIONAL = { required: false, optional: true };
+
+  it.each([['tsc output', TSC], ['an esbuild bundle', BUNDLE], ['a minified esbuild bundle', MINIFIED]])(
+    'counts EVITE_SESSION_CACHE and EVITE_SESSION_FILE as optional reads in %s',
+    (_, src) => {
+      const reads = collectEnvReads(src);
+      expect([...reads.keys()].sort()).toEqual(['EVITE_SESSION_CACHE', 'EVITE_SESSION_FILE']);
+      expect(reads.get('EVITE_SESSION_CACHE')).toEqual(OPTIONAL);
+      expect(reads.get('EVITE_SESSION_FILE')).toEqual(OPTIONAL);
+    },
+  );
+
+  it('ignores an envPrefix that is not a literal env stem, or that no createEnvSessionCache reads', () => {
+    expect(collectEnvReads('createEnvSessionCache({ envPrefix: PREFIX, subdir: ".x" })').size).toBe(0);
+    expect(collectEnvReads("createEnvSessionCache({ envPrefix: 'evite' })").size).toBe(0);
+    expect(collectEnvReads("createEnvSessionCache({ envPrefix: `${P}X` })").size).toBe(0);
+    // Some other library's `envPrefix` option (vite, nconf) with no session cache in sight.
+    expect(collectEnvReads('defineConfig({ envPrefix: "VITE" })').size).toBe(0);
+  });
+
+  describe('through loadSurface + envDriftFindings', () => {
+    let root;
+    const write = (rel, body) => {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), typeof body === 'string' ? body : JSON.stringify(body));
+    };
+    afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); root = undefined; });
+    const manifest = (env) => ({ server: { mcp_config: { env } } });
+
+    it.each([
+      ['tsc output beside a bundle', { 'dist/index.js': TSC, 'dist/bundle.js': BUNDLE }, 'dist/index.js'],
+      ['an unminified bundle alone', { 'dist/bundle.js': BUNDLE }, 'dist/bundle.js'],
+      ['a minified bundle alone', { 'dist/bundle.js': MINIFIED }, 'dist/bundle.js'],
+    ])('does not call the declared keys dead with %s', (_, files, entry) => {
+      root = mkdtempSync(join(tmpdir(), 'surface-'));
+      write('package.json', {});
+      write('manifest.json', manifest({ EVITE_SESSION_CACHE: 'true', EVITE_SESSION_FILE: '' }));
+      for (const [rel, body] of Object.entries(files)) write(rel, body);
+      expect(envDriftFindings(loadSurface(join(root, entry), root))).toEqual([]);
+    });
+
+    it('still reports the keys as undeclared, and a required declaration as optional-only', () => {
+      root = mkdtempSync(join(tmpdir(), 'surface-'));
+      write('package.json', {});
+      write('manifest.json', {
+        server: { mcp_config: { env: { EVITE_SESSION_FILE: '${user_config.file}', EVITE_OLD: 'x' } } },
+        user_config: { file: { type: 'string', required: true } },
+      });
+      write('dist/index.js', TSC);
+      expect(codes(envDriftFindings(loadSurface(join(root, 'dist/index.js'), root)))).toEqual([
+        'env-undeclared:EVITE_SESSION_CACHE',
+        'env-dead:EVITE_OLD',
+        'env-required-but-optional:EVITE_SESSION_FILE',
+      ]);
+    });
+  });
+});
