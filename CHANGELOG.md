@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.1](https://github.com/chrischall/mcp-utils/compare/v3.13.0...v3.13.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **surface-lint:** count env vars read through createEnvSessionCache envPrefix ([#462](https://github.com/chrischall/mcp-utils/issues/462)) ([f94595e](https://github.com/chrischall/mcp-utils/commit/f94595e49cd6884ccdc110f3487ec62ef3aec035))
+
 ## [3.13.0](https://github.com/chrischall/mcp-utils/compare/v3.12.0...v3.13.0) (2026-12-05)
 
 
