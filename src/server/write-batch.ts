@@ -359,7 +359,13 @@ export function registerBatchTool(server: McpServer, options: BatchToolOptions):
       if (currentCallSignal()?.aborted) refuse('Cancelled while planning; nothing was previewed or run.');
 
       const previews = prepared.map((op) => opPreview(op, plans.get(op.index)?.gate));
-      const summaries = prepared.map((op) => plans.get(op.index)?.gate.summary ?? `${op.def.name} (after op ${op.refs[0]!.from})`);
+      // A planned op without a summary is named by its tool; only an op that
+      // was NOT planned (it has refs) is "after op N".
+      const summaries = prepared.map((op) => {
+        const plan = plans.get(op.index);
+        if (plan) return plan.gate.summary ?? op.def.name;
+        return `${op.def.name} (after op ${op.refs[0]!.from})`;
+      });
       const confirmed = await confirmWrite(ctx, {
         tool: options.name,
         action: 'batch.write',
