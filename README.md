@@ -790,7 +790,8 @@ import { requireEnvVar, parseBoolEnv, readPortEnv, expandPath } from '@chrischal
 
 const apiKey = requireEnvVar('MY_API_KEY');
 const debug = parseBoolEnv('MY_DEBUG', { default: false });
-const port = readPortEnv('MY_WS_PORT', 37149);  // placeholder/NaN/out-of-range → fallback
+const port = readPortEnv('MY_HTTP_PORT', 8080);  // placeholder/NaN/out-of-range → fallback
+const wsPort = readPortEnv('MY_WS_PORT');       // no fallback → undefined (leave a bridge port unset)
 const home = expandPath('~/.config/my-mcp');
 ```
 
@@ -807,7 +808,13 @@ const password = requireEnvVar('MY_PASSWORD', { trim: false }); // ' p4ss ' stay
 `readPortEnv` parses a TCP port with the same placeholder hardening as
 `readEnvVar`, plus integer + `1..65535` range validation — so an unexpanded
 `${MY_WS_PORT}` or junk falls back to the default instead of handing `NaN` to
-the server.
+the server. For a **fetchproxy bridge port, omit the fallback**:
+`readPortEnv('MY_WS_PORT')` returns `undefined` when unset, and
+`createFetchproxyTransport` / `captureBearerHeader` then forward no port at all,
+so `@fetchproxy/server` applies `FETCHPROXY_WS_PORT ?? 37149`. A `37149`
+fallback always wins and silently defeats `FETCHPROXY_WS_PORT`.
+`FETCHPROXY_DEFAULT_PORT` (from `@chrischall/mcp-utils/fetchproxy`) names the
+default for display — don't pass it as `port`.
 
 `loadDotenvSafely` is a no-throw `.env` loader (returns `false` instead of
 failing when the file is absent).
@@ -950,7 +957,7 @@ from a clone of this repo: `node scripts/audit-fs-confinement.mjs ../your-mcp
 ### `http` — bearer API-client kit
 
 `createApiClient` plus building blocks: `buildQueryString`, `buildOptionalBody`,
-`formatApiError`, `parseLinkHeader`, `parseCookieJar`, `mergeSetCookies`,
+`formatApiError`, `parseLinkHeader`, `parseCookieJar`, `mergeSetCookies`, `setCookiesOf`,
 `parseCookieHeader`,
 `runBoundedBatch`, `createThrottle`, `createResponseCache`, `parseRetryAfterMs`,
 `fetchBounded`, the URL-safety atoms `apiPath`, `readOriginEnv`,
@@ -1334,6 +1341,11 @@ import { mergeSetCookies } from '@chrischall/mcp-utils';
 if (mergeSetCookies(this.jar, res.headers)) await this.save();
 ```
 
+`setCookiesOf(headers)` returns every `Set-Cookie` value as a `string[]`,
+preferring `Headers.getSetCookie()` (one entry per cookie — unlike
+`headers.get('set-cookie')`, which comma-joins them) and returning `[]` when
+`headers` is missing, so a hand-rolled response double never throws.
+
 `UpstreamHttpError(status, message)` is a directly-`throw new`-able,
 status-carrying HTTP error — the manual-throw parallel to `ApiError` (which
 `createApiClient` throws internally). It `extends ApiError`, so both the
@@ -1425,7 +1437,7 @@ handler's whole async extent, so code several layers down can honour it
 without every tool threading it through:
 
 ```ts
-import { currentCallSignal, killOnCancel, throwIfCancelled } from '@chrischall/mcp-utils';
+import { cancellableSleep, currentCallSignal, killOnCancel, throwIfCancelled } from '@chrischall/mcp-utils';
 
 // `createApiClient` already folds it into its own timeout — nothing to do.
 // For a raw fetch:
@@ -1441,6 +1453,10 @@ try { /* … */ } finally { done(); }   // the disposer is required
 
 // For a long loop with no fetch to hang the signal on:
 for (const page of pages) { throwIfCancelled(); /* … */ }
+
+// For a wait between attempts (poll interval, retry backoff) — stops the
+// moment the call is cancelled instead of sleeping its full length:
+await cancellableSleep(2_000);
 ```
 
 It cancels nothing by itself: it carries a signal, and the code that owns an
@@ -2254,7 +2270,7 @@ import { captureBearerHeader } from '@chrischall/mcp-utils/fetchproxy';
 const token = await captureBearerHeader({
   captures: [{ host: 'teams.cloud.microsoft', path: '/api/chatsvc/*', headerName: 'authorization' }],
   windowMs: readTtlMsEnv('TEAMS_CAPTURE_TIMEOUT', 30_000), // read per capture
-  port: readPortEnv('TEAMS_WS_PORT', 37_149),
+  port: readPortEnv('TEAMS_WS_PORT'), // undefined when unset → FETCHPROXY_WS_PORT ?? 37149
   serverName: PACKAGE_NAME,
   version: VERSION,
   what: 'a Teams token',
@@ -2681,7 +2697,11 @@ import {
 ```
 
 Requires the optional `node-html-parser` peer. Also provides `urlToPath`,
-`locationToSlug`, and `buildIdExtractor`.
+`locationToSlug`, and `buildIdExtractor`. `urlToPath` always returns a path
+starting with exactly one `/` (leading `//`, `\\` and tab/CR/LF tricks are
+collapsed), so joining it to a fixed origin can never change the host, and it
+**throws** on an absolute URL whose scheme is not http(s) (`javascript:`,
+`file:`, `x:@evil.com/…`) — fleet-audit#666/#675.
 
 Two HTML-to-text renderers, on purpose. `htmlToReadableText(html, { limit })`
 walks the DOM: block boundaries (`<p>`, `<li>`, `<td>`, `<br>`, …) become word
