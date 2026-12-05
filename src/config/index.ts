@@ -157,9 +157,17 @@ export interface ReadPortEnvOptions {
  * across compass/redfin/homes/musescore, which yields `NaN` on an unexpanded
  * `${...}` placeholder or junk and then hands `NaN` to the server.
  *
- * @example readPortEnv('REDFIN_WS_PORT', 37149)
+ * Omit `fallback` (or pass `undefined`) to get `undefined` in those cases. Do
+ * that for a fetchproxy bridge port: an unset port lets `@fetchproxy/server`
+ * apply its own `FETCHPROXY_WS_PORT ?? 37149` default, whereas a `37149`
+ * fallback always wins and silently defeats `FETCHPROXY_WS_PORT`.
+ *
+ * @example readPortEnv('REDFIN_WS_PORT')        // number | undefined — bridge ports
+ * @example readPortEnv('MY_HTTP_PORT', 8080)    // number
  */
-export function readPortEnv(key: string, fallback: number, opts: ReadPortEnvOptions = {}): number {
+export function readPortEnv(key: string, fallback: number, opts?: ReadPortEnvOptions): number;
+export function readPortEnv(key: string, fallback?: number, opts?: ReadPortEnvOptions): number | undefined;
+export function readPortEnv(key: string, fallback?: number, opts: ReadPortEnvOptions = {}): number | undefined {
   const raw = readEnvVar(key, { env: opts.env });
   if (raw === undefined) return fallback;
   // Strict integer parse: reject `12abc`, `1.5`, `0x10`, etc. that `Number`
