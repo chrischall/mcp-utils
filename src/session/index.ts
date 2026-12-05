@@ -67,6 +67,13 @@ import { withFileLock, withFileLockSync } from './file-lock.js';
 import { writeFileAtomicSync } from './atomic-write.js';
 export { withFileLock, withFileLockSync, type FileLockOptions } from './file-lock.js';
 export type { ToolAnnotationOverrides, ToolConfigOverrides } from '../internal/tool-overrides.js';
+export {
+  createEnvSessionCache,
+  credentialBinding,
+  reportCacheWriteFailure,
+  type EnvSessionCacheOptions,
+  type CacheWriteFailureOptions,
+} from './env-cache.js';
 
 // ===========================================================================
 // 1. In-memory SessionRegistry + MCP tools

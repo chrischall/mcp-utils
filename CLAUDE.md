@@ -24,7 +24,7 @@ The package exports a light **core barrel** plus heavier **subpath entries** so 
 
 | Import | Module(s) | Notes |
 | --- | --- | --- |
-| `@chrischall/mcp-utils` | `server` `response` `errors` `config` `fs` `http` `concurrency` `dates` `zod` `auth` `scrape` `mint` | core barrel — re-exported from `src/index.ts` |
+| `@chrischall/mcp-utils` | `server` `response` `errors` `config` `fs` `http` `concurrency` `dates` `zod` `auth` `scrape` `mint` `json` | core barrel — re-exported from `src/index.ts` |
 | `@chrischall/mcp-utils/session` | `session` | session registry / disk store / `TokenManager` / `CookieSessionManager` |
 | `@chrischall/mcp-utils/fetchproxy` | `fetchproxy` | transport adapter; needs optional peer `@fetchproxy/server` |
 | `@chrischall/mcp-utils/healthcheck` | `healthcheck` | credential-style healthcheck factory; ZERO optional peers, which is why it is not in `/fetchproxy` |

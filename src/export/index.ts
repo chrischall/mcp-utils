@@ -32,3 +32,4 @@ export * from './zip.js';
 export * from './upload.js';
 export * from './upload-source.js';
 export * from './deliver.js';
+export * from './upload-slots-tool.js';

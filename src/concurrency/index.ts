@@ -61,3 +61,4 @@ export async function mapWithConcurrency<T, R>(
 
 export * from './single-flight.js';
 export * from './verify-after-write.js';
+export * from './timeout.js';

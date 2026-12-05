@@ -379,3 +379,5 @@ export function readTtlMsEnv(
   const seconds = readIntEnv(key, { ...(opts.env ? { env: opts.env } : {}), min: 0 });
   return seconds === undefined ? defaultMs : seconds * 1000;
 }
+
+export { deferredEnv, type DeferredEnv, type DeferredEnvOptions } from './deferred-env.js';

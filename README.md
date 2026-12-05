@@ -34,7 +34,7 @@ import light:
 
 | Import | Contents |
 | --- | --- |
-| `@chrischall/mcp-utils` | core barrel: `server` + `response` + `errors` + `config` + `fs` + `http` + `cancel` + `caller` + `concurrency` + `dates` + `zod` + `auth` + `scrape` + `mint` |
+| `@chrischall/mcp-utils` | core barrel: `server` + `response` + `errors` + `config` + `fs` + `http` + `cancel` + `caller` + `concurrency` + `dates` + `zod` + `auth` + `scrape` + `mint` + `json` |
 | `@chrischall/mcp-utils/session` | session registry, session store, state persistence, token manager, cookie-session manager |
 | `@chrischall/mcp-utils/fetchproxy` | fetchproxy transport adapter, bot-wall / retry / concurrency helpers |
 | `@chrischall/mcp-utils/healthcheck` | credential-style healthcheck factory (no fetchproxy peer needed) |
@@ -884,6 +884,22 @@ A successful parse is cached; a missing/unreadable file, invalid JSON, or a
 non-string-array logs one stderr warning and negative-caches (returns defaults
 without re-reading). Pass `readFile` to inject a reader in tests.
 
+#### `deferredEnv` — a required secret that fails on use, not at boot
+
+```ts
+import { deferredEnv, createApiClient } from '@chrischall/mcp-utils';
+
+const token = deferredEnv('TEMPO_API_TOKEN', { hint: 'Create one under Settings → API integration.' });
+const api = createApiClient({ baseUrl, getToken: token.get, serviceName: 'Tempo' });
+```
+
+Reads the variable once through `readEnvVar` and never throws while the server
+boots; `get()` throws an `McpToolError` (`kind: 'no_credential'`, the hint
+attached) on first use. `configured` / `value` / `error` are there for a
+healthcheck. Replaces the hand-rolled `configError` holder.
+
+---
+
 ### `fs` — streaming file helpers (uploads) & binary output
 
 `fileBlob`, `readFileHead`, `resolveOutputDir`, `uniquePath`,
@@ -1386,6 +1402,11 @@ import { mergeSetCookies } from '@chrischall/mcp-utils';
 if (mergeSetCookies(this.jar, res.headers)) await this.save();
 ```
 
+`assertNotEdgeBlocked({ status, headers?, body? }, { service, method?, path? })`
+throws `EdgeBlockedError` when `detectEdgeBlock` recognises a CDN/WAF refusal,
+and returns otherwise — call it before reading a non-2xx as a bad credential.
+`CookieJar.fromHeader(header)` rebuilds a jar from a rendered `Cookie` header.
+
 `setCookiesOf(headers)` returns every `Set-Cookie` value as a `string[]`,
 preferring `Headers.getSetCookie()` (one entry per cookie — unlike
 `headers.get('set-cookie')`, which comma-joins them) and returning `[]` when
@@ -1467,6 +1488,12 @@ tool call's by default — ends the batch the same way, at once: a client that
 cancelled is not fetched for until the deadline. It always returns a full-length,
 input-ordered array. `setTimer`/`clearTimer` are injectable for tests. This
 hoists zillow's bulk-tool deadline + `pending`-backfill primitive.
+
+`withTimeout(promise, ms, { label?, error?, onTimeout? })` rejects with an
+`McpToolError` (`kind: 'timeout'`, `'<label> timed out after <ms> ms.'`) when
+`ms` passes first, clearing its timer either way; `withTimeoutOr(promise, ms,
+fallback)` resolves to `fallback` on timeout or rejection, for best-effort
+enrichment. Neither cancels the work — use `onTimeout` to abort it.
 
 ### `cancel` — the caller's cancellation, made ambient
 
@@ -1667,6 +1694,30 @@ todayIso();                                     // MCP_USER_TZ, else host-local
 todayIso({ timeZone: 'America/Los_Angeles' });  // the venue's date
 todayIso(new Date(2026, 0, 5));                 // legacy form: pinned clock (tests)
 ```
+
+**Zoned wall clock.** A hosted child runs in UTC, so any wall time must name
+its IANA zone (lifted from ofw-mcp `timestamps.ts`):
+
+```ts
+import { zonedWallTimeToInstant, toIsoWithOffset, isoDateInZone, offsetAt, requireIanaZone } from '@chrischall/mcp-utils';
+
+zonedWallTimeToInstant('2026-07-27T23:31:09', 'America/New_York'); // 2026-07-28T03:31:09Z
+toIsoWithOffset(instant, 'America/New_York');  // '2026-07-27T23:31:09-04:00'
+isoDateInZone(instant, 'America/New_York');    // '2026-07-27'
+offsetAt(instant, 'Asia/Kolkata');             // '+05:30'
+requireIanaZone(args.timeZone, 'America/New_York'); // refuses '-04:00', 'UTC-5', unknown names
+```
+
+Also `wallPartsInZone`, `zoneOffsetMinutes`, `formatUtcOffset`. An impossible
+wall time (Feb 30) or one carrying an offset throws `RangeError` instead of
+rolling over; a DST gap lands within the hour.
+
+### `json` — narrowing untyped upstream JSON (zero-dep)
+
+`isRecord(v)` / `asRecord(v)` (non-array object, else `undefined`),
+`asString(v, { trim?, allowEmpty? })` (blank is absent by default),
+`asNumber(v, { numericString? })` (finite only), `asBoolean`, `asArray`,
+`asStringArray`, `firstString(...vals)`. Never coerce across types unless asked.
 
 ### `scrape` — SSR JSON-store & page extraction (zero-dep)
 
@@ -2157,6 +2208,24 @@ What a caller must never do with a store's contents:
 
 The permissions are the boundary, so keep them: never widen the file or
 directory mode, and never copy a store somewhere that does not apply them.
+
+#### `createEnvSessionCache` — the env-driven `session-cache.ts`
+
+```ts
+import { createEnvSessionCache, credentialBinding, reportCacheWriteFailure } from '@chrischall/mcp-utils/session';
+
+const persistence = createEnvSessionCache({
+  envPrefix: 'CROWNTOWN',                 // CROWNTOWN_SESSION_CACHE (default on), CROWNTOWN_SESSION_FILE
+  subdir: '.crowntowncompost-mcp',        // else <MCP_DATA_DIR|HOME>/<subdir>/session.json
+  boundTo: credentialBinding('login', username, password), // null → no cache
+  validate: (raw) => (isStored(raw) ? raw : null),
+});
+new CookieSessionManager({ …, persistence, onPersistError: reportCacheWriteFailure('crowntowncompost-mcp') });
+```
+
+`reportCacheWriteFailure(server, { what?, consequence? })` returns the
+`onPersistError` callback: one redacted stderr line, not fatal. Store a cookie
+session as its header and rebuild it with `CookieJar.fromHeader(header)`.
 
 ### `fetchproxy` — transport adapter *(subpath, optional peer)*
 
@@ -3006,6 +3075,11 @@ field. **`jsonlLine(value)`** — one `JSON.stringify` line plus `\n`.
 upstream file name or title. **`buildZip(entries, modifiedAt?)`** /
 **`crc32(bytes)`** — the minimal STORE/DEFLATE zip writer (ported from
 gemini-mcp `zip.ts`; no ZIP64, UTF-8 names, unsafe or duplicate names refused).
+
+**`registerUploadSlotsTool(server, { name, consumers, allowedMime?, maxBytes?, store?, noStoreHint?, slot?, _meta?, annotations? })`**
+registers the `<prefix>_upload_slots` tool: `{ files: [{ filename, mimeType? }] }`
+→ `{ slots, maxBytes? }`, read-only + open-world, refusing when there is no
+blob store (`blobStoreFromEnv()` by default) or a type outside `allowedMime`.
 
 ### `convert` — attachments → model-readable content *(subpath, optional peers)*
 
