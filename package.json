@@ -11,6 +11,10 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "mcp-utils-bundle": "dist/bin/bundle.js",
+    "mcp-utils-skill-sections": "dist/bin/skill-sections.js"
+  },
   "exports": {
     ".": {
       "import": "./dist/index.js",
@@ -67,11 +71,18 @@
     "./mint": {
       "import": "./dist/mint/index.js",
       "types": "./dist/mint/index.d.ts"
-    }
+    },
+    "./bundle": {
+      "import": "./dist/bundle/index.js",
+      "types": "./dist/bundle/index.d.ts"
+    },
+    "./tsconfig/base.json": "./tsconfig/base.json",
+    "./tsconfig/test.json": "./tsconfig/test.json"
   },
   "files": [
     "dist",
-    "docs"
+    "docs",
+    "tsconfig"
   ],
   "publishConfig": {
     "access": "public",
@@ -90,6 +101,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@napi-rs/canvas": "^1.2.1",
     "dotenv": ">=16.0.0",
+    "esbuild": ">=0.25.0",
     "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3",
@@ -113,6 +125,9 @@
       "optional": true
     },
     "dotenv": {
+      "optional": true
+    },
+    "esbuild": {
       "optional": true
     },
     "exceljs": {
@@ -144,6 +159,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
     "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3",
