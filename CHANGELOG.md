@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.2](https://github.com/chrischall/mcp-utils/compare/v3.13.1...v3.13.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **skill-sections:** stop claiming the bridge is in the stores, and word fallback bridges and loose intents truthfully ([#464](https://github.com/chrischall/mcp-utils/issues/464)) ([4b6cdcf](https://github.com/chrischall/mcp-utils/commit/4b6cdcfd78f14d0ac35ada455bc6f2045c30a88c))
+
 ## [3.13.1](https://github.com/chrischall/mcp-utils/compare/v3.13.0...v3.13.1) (2026-12-05)
 
 
