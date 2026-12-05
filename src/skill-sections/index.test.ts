@@ -65,10 +65,50 @@ describe('renderSkillSection', () => {
     const out = renderSkillSection('setup', { ...ctx, slug: undefined, bridge: true, env: [] });
     expect(out).not.toContain('mcp.nullnet.app');
     expect(out).toContain('ContextMint Bridge');
-    expect(out).toContain('Chrome Web Store');
+    expect(out).toContain('nullnet-app/contextmint-bridge/releases');
     expect(out).toMatch(/8-digit/);
     expect(out).not.toMatch(/6-digit/);
     expect(out).toContain('No environment variables are required.');
+  });
+
+  it('setup: never claims the store listings are public (they are not yet)', () => {
+    const out = renderSkillSection('setup', { ...ctx, bridge: true });
+    expect(out).not.toMatch(/from the Chrome Web Store/);
+    expect(out).toMatch(/Chrome Web Store and App Store listings[^.]*not public yet/);
+    expect(out).toContain('https://github.com/nullnet-app/contextmint-bridge/releases');
+  });
+
+  it('setup: a fallback bridge (direct first, no login) says so instead of "sign in"', () => {
+    const out = renderSkillSection('setup', { ...ctx, bridge: true, bridgeMode: 'fallback' });
+    expect(out).not.toMatch(/Sign in/i);
+    expect(out).not.toMatch(/signed-in tab/);
+    expect(out).toMatch(/No sign-in is needed/);
+    expect(out).toMatch(/directly first/);
+    expect(out).toContain('ContextMint Bridge');
+  });
+
+  it('context-groups: a fallback bridge does not say every call rides the tab', () => {
+    const out = renderSkillSection('context-groups', {
+      ...ctx,
+      bridge: true,
+      bridgeMode: 'fallback',
+      tools: [{ name: 'acme_list', _meta: { mint: { domain: 'home', intent: 'whats-new', canonical: true } } }],
+    });
+    expect(out).not.toMatch(/every call rides/);
+    expect(out).toMatch(/only when Acme walls/);
+  });
+
+  it('context-groups: an intent served only by non-canonical tools has no canonical read, not "nothing answers"', () => {
+    const out = renderSkillSection('context-groups', {
+      ...ctx,
+      tools: [
+        { name: 'acme_new', _meta: { mint: { domain: 'events', intent: 'whats-new', canonical: true } } },
+        { name: 'acme_events', _meta: { mint: { domain: 'events', intent: 'whats-on' } } },
+      ],
+    });
+    expect(out).toContain("No canonical read for **what's on**");
+    expect(out).toContain("Nothing here answers **what's due**.");
+    expect(out).not.toMatch(/Nothing here answers[^\n]*what's on/);
   });
 
   it('confirm and untrusted are built from the same constants the code uses', () => {
@@ -96,6 +136,7 @@ describe('renderSkillSection', () => {
     expect(out).toContain('`acme_healthcheck`');
     expect(out).toContain('`acme_list_new` answers **what\'s new**');
     expect(out).toContain("Nothing here answers **what's due** or **what's on**");
+    expect(out).not.toContain('No canonical read');
     expect(out).toContain('**lookup:** `acme_get`');
     expect(out).toContain('needs your browser open');
   });
@@ -161,6 +202,14 @@ describe('loadSkillContext + runSkillSections', () => {
       bridge: true,
       env: [{ name: 'ACME_TOKEN', required: true, description: 'Your token.' }],
     });
+  });
+
+  it('reads the bridge mode from package.json#mcpUtils.skillSections.bridge, and rejects an unknown one', () => {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...pkg, mcpUtils: { skillSections: { bridge: 'fallback' } } }));
+    expect(loadSkillContext(dir).bridgeMode).toBe('fallback');
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...pkg, mcpUtils: { skillSections: { bridge: 'sometimes' } } }));
+    expect(() => loadSkillContext(dir)).toThrow(/bridge.*"sometimes"/);
   });
 
   it('--check fails on a stale file, --write fixes it, then --check passes', async () => {
