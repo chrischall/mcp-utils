@@ -118,3 +118,4 @@ export * from './view.js';
 export * from './media.js';
 export * from './untrusted.js';
 export * from './urlish.js';
+export * from './brief.js';

@@ -1,0 +1,25 @@
+{
+  // @chrischall/mcp-utils/tsconfig/test.json — typecheck src AND tests.
+  //
+  // vitest transpiles with esbuild and never runs tsc, so a type error in a
+  // test passes every suite and is never reported: 53 fleet repos' `typecheck`
+  // never saw their tests (centralization survey 2026-12-05). Use it as
+  // tsconfig.test.json and typecheck with it:
+  //
+  //   { "extends": "@chrischall/mcp-utils/tsconfig/test.json" }
+  //   "typecheck": "tsc -p tsconfig.test.json"
+  //
+  // No emit, and rootDir widened to the repo, so it can never change the build.
+  "extends": "./base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "${configDir}"
+  },
+  "include": [
+    "${configDir}/src",
+    "${configDir}/tests",
+    "${configDir}/test",
+    "${configDir}/scripts",
+    "${configDir}/*.config.ts"
+  ]
+}

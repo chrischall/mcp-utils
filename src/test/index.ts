@@ -10,6 +10,20 @@
  *    annotations vs `package.json#version`).
  *  - `mockFetchproxyBootstrap` / `setupClientMocks` — mock `@fetchproxy/bootstrap`
  *    at the module boundary and spy an API client's request methods.
+ *
+ * And the fleet contract-test kit (centralization survey 2026-12-05), each in
+ * its own file and re-exported here:
+ *  - `boot.ts` — `stdioHandshake` / `listBundleTools` / `ensureBuilt` /
+ *    `defineServerBootSuite`: spawn the built server and read `tools/list`.
+ *  - `contract.ts` — `annotationViolations` / `annotationProblems`,
+ *    `mintHintReport` / `expectMintHintContract`, `listRegisteredTools`.
+ *  - `packaging.ts` — `checkPackaging` / `checkManifestSchema` /
+ *    `checkManifestRoster` / `checkReleaseFiles`.
+ *  - `confirm.ts` — `confirmPreview` / `callConfirmed`, `ELICIT_ACCEPT` /
+ *    `ELICIT_DECLINE`, `textOf`, `fakeJwt`, `restoreEnvAfterEach`.
+ *  - `isolate.ts` — `isolateStateDir` / `installHomeLeakGuard` for setup files.
+ * The vitest config preset `defineFleetConfig` lives on its own subpath,
+ * `@chrischall/mcp-utils/test/vitest`, so a config file never loads the SDKs.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -302,3 +316,9 @@ export function setupClientMocks<C extends object>(
   }
   return spies;
 }
+
+export * from './boot.js';
+export * from './contract.js';
+export * from './packaging.js';
+export * from './confirm.js';
+export * from './isolate.js';

@@ -62,6 +62,7 @@ export {
 } from './confirm-pending.js';
 export * from './confirm-replay.js';
 export * from './write-batch.js';
+export type { ToolAnnotationOverrides, ToolConfigOverrides } from '../internal/tool-overrides.js';
 import { withCallSignal } from '../cancel/index.js';
 import { rememberToolHandler, withToolCall } from './confirm-pending.js';
 import { withCallerCapabilities } from '../caller/index.js';

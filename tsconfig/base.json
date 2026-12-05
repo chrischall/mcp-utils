@@ -1,0 +1,25 @@
+{
+  // @chrischall/mcp-utils/tsconfig/base.json — the fleet's build tsconfig.
+  //
+  // The dominant variant of the 80 hand-written fleet tsconfig.json files (17
+  // variants, none using `extends`; centralization survey 2026-12-05). Use it
+  // as the whole of your tsconfig.json:
+  //
+  //   { "extends": "@chrischall/mcp-utils/tsconfig/base.json" }
+  //
+  // `${configDir}` resolves against the config that EXTENDS this one, so src/,
+  // dist/ and the include are your repo's, not this package's.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "outDir": "${configDir}/dist",
+    "rootDir": "${configDir}/src"
+  },
+  "include": ["${configDir}/src"],
+  "exclude": ["${configDir}/node_modules", "${configDir}/dist"]
+}

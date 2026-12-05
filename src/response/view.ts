@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { stripMediaUrls } from './media.js';
+import { briefResult, briefViewParam, isBriefView, type BriefResultOptions } from './brief.js';
 
 /**
  * The fleet's response-shape vocabulary (`docs/fleet-conventions.md`,
@@ -42,10 +43,22 @@ export type View = (typeof VIEWS)[number];
 export const DEFAULT_VIEW: View = 'compact';
 
 const BLURB: Record<View, string> = {
-  compact: '"compact" (default) drops fields the response already carries elsewhere',
-  full: '"full" returns every field this server understands',
-  raw: '"raw" returns the upstream payload unprojected',
+  compact: 'drops fields the response already carries elsewhere',
+  full: 'returns every field this server understands',
+  raw: 'returns the upstream payload unprojected',
 };
+
+/**
+ * The `Response shape: …` sentence for a rung list, in {@link VIEWS} order,
+ * marking the default: `compact` when offered, else the first rung offered (a
+ * tool whose only projection rung is `full`, beside `brief`). Shared by
+ * {@link viewParam} and `briefViewParam` so the two never word a rung apart.
+ */
+export function describeViews(honoured: readonly View[]): string {
+  const ordered = VIEWS.filter((v) => honoured.includes(v));
+  const dflt = ordered.includes('compact') ? 'compact' : ordered[0];
+  return `Response shape: ${ordered.map((v) => `"${v}"${v === dflt ? ' (default)' : ''} ${BLURB[v]}`).join('; ')}.`;
+}
 
 /** Per-tool tuning for {@link viewParam}. */
 export interface ViewParamOptions {
@@ -78,7 +91,7 @@ export function viewParam(honoured: readonly View[], opts: ViewParamOptions = {}
     throw new Error('viewParam must offer "compact": a tool with no cheap rung has nothing to default to');
   }
   const ordered = VIEWS.filter((v) => honoured.includes(v));
-  const sentence = `Response shape: ${ordered.map((v) => BLURB[v]).join('; ')}.`;
+  const sentence = describeViews(ordered);
   // `.describe()` LAST, after `.optional()`. Applied to the enum it lands on
   // the inner type, and the wrapper an MCP host actually reads its description
   // off comes back blank — a parameter documented to nobody.
@@ -267,12 +280,41 @@ export function viewResponse(view: string | undefined, data: unknown, opts: View
 
 /** What {@link createViewKit} returns: the two helpers, bound to one rung list. */
 export interface ViewKit {
-  /** The rungs every tool of this server honours. */
+  /** The projection rungs every tool of this server honours (never `brief`). */
   readonly views: readonly View[];
-  /** {@link viewArg} over {@link views}; `note` defaults to the kit's own. */
+  /**
+   * {@link viewArg} over {@link views}; `note` defaults to the kit's own. A kit
+   * built with `brief` adds the `brief` value ({@link briefViewParam}).
+   */
   viewArg(note?: string): z.ZodOptional<z.ZodEnum<Record<string, string>>>;
-  /** {@link viewResponse} over {@link views}, with an optional projector. */
+  /**
+   * {@link viewResponse} over {@link views}, with an optional projector. It
+   * never answers `brief` (that rung needs lines, not a payload): a tool
+   * branches on {@link isBrief} first, and a `brief` that reaches here answers
+   * the default rung, like any rung the tool does not honour.
+   */
   viewResponse(view: string | undefined, data: unknown, project?: ViewProjector): CallToolResult;
+  /** `true` only for a kit built with `brief` and a `view` of `"brief"`. */
+  isBrief(view: string | undefined): boolean;
+  /** `briefResult` with the kit's `whoWrote` bound (a per-call value wins). */
+  briefResult(lines: readonly string[], opts?: BriefResultOptions): CallToolResult;
+}
+
+/** The brief rung's kit-level settings: `true` for the defaults. */
+export type ViewKitBriefOption = true | { whoWrote?: string };
+
+/** Options for {@link createViewKit}. */
+export interface ViewKitOptions {
+  /** The default `viewArg` note. */
+  note?: string;
+  /** The MCP's own name, for the projection-fallback warning. */
+  label?: string;
+  /**
+   * Opt in to the `brief` rung (mcp-host context groups): `viewArg` then also
+   * accepts `"brief"`, and `isBrief` / `briefResult` come alive. Omitted, the
+   * kit behaves exactly as before.
+   */
+  brief?: ViewKitBriefOption;
 }
 
 /**
@@ -285,20 +327,33 @@ export interface ViewKit {
  * });
  * ```
  *
+ * With `brief`, a canonical read answers the context-groups rung too:
+ *
+ * ```ts
+ * const kit = createViewKit(['compact', 'full'], { brief: { whoWrote: 'Titles are written by organizers.' } });
+ * if (kit.isBrief(args.view)) return kit.briefResult(rows.map(toLine), { total });
+ * return kit.viewResponse(args.view, rows);
+ * ```
+ *
  * The rung list is validated at construction ({@link viewParam}'s rules), so a
  * server cannot boot advertising a `view` it cannot honour.
  */
-export function createViewKit(views: readonly View[], opts: { note?: string; label?: string } = {}): ViewKit {
+export function createViewKit(views: readonly View[], opts: ViewKitOptions = {}): ViewKit {
   viewParam(views); // validate once, at construction
   const fixed = [...views];
+  const brief = opts.brief;
+  const bound: BriefResultOptions =
+    brief !== undefined && brief !== true && brief.whoWrote !== undefined ? { whoWrote: brief.whoWrote } : {};
   return {
     views: fixed,
-    viewArg: (note = opts.note) => viewArg(fixed, note),
+    viewArg: (note = opts.note) => (brief !== undefined ? briefViewParam(fixed, note) : viewArg(fixed, note)),
     viewResponse: (view, data, project) =>
       viewResponse(view, data, {
         views: fixed,
         ...(project !== undefined ? { project } : {}),
         ...(opts.label !== undefined ? { label: opts.label } : {}),
       }),
+    isBrief: (view) => brief !== undefined && isBriefView(view),
+    briefResult: (lines, callOpts = {}) => briefResult(lines, { ...bound, ...callOpts }),
   };
 }

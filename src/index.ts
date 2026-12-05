@@ -4,7 +4,8 @@
  * Re-exports the framework-agnostic building blocks every server in the fleet
  * reaches for: server bootstrap, tool-result formatting, helpful errors,
  * hardened env/config, a bearer API-client kit, zod atoms, and the auth
- * resolver skeletons.
+ * resolver skeletons, and the `_meta.mint` context-group hint vocabulary
+ * (zero-dep; also published as `@chrischall/mcp-utils/mint`).
  *
  * Heavier / optional-dependency modules are published as subpath entries and
  * are intentionally NOT re-exported here:
@@ -28,3 +29,5 @@ export * from './dates/index.js';
 export * from './zod/index.js';
 export * from './auth/index.js';
 export * from './scrape/index.js';
+export * from './mint/index.js';
+export * from './json/index.js';

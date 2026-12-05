@@ -27,7 +27,7 @@
  */
 
 import { responseHeader } from '../internal/headers.js';
-import { currentCallSignal, withAmbientCancellation } from '../cancel/index.js';
+import { cancellableSleep, currentCallSignal, withAmbientCancellation } from '../cancel/index.js';
 import { McpToolError, UpstreamFormatError, messageOf, truncateErrorMessage } from '../errors/index.js';
 import type { ExpectedJsonShape, McpToolErrorKind, UpstreamBodyKind } from '../errors/index.js';
 import { isCloudflareChallenge } from '../scrape/index.js';
@@ -38,13 +38,21 @@ export * from './net-atoms.js';
 export * from './fetch-bounded.js';
 export * from './url-safety.js';
 export * from './transport-failure.js';
+/**
+ * Every `Set-Cookie` value on a response's headers, preferring the spec'd
+ * `Headers.getSetCookie()` (which keeps each cookie separate) and falling
+ * back to the single `set-cookie` header; `[]` when there are no usable
+ * headers (a hand-rolled test double). Use it instead of
+ * `headers.get('set-cookie')`, which comma-joins cookies whose `Expires`
+ * attribute itself contains a comma.
+ */
+export { setCookiesOf } from '../internal/headers.js';
 
 import { readBytesCapped, ResponseTooLargeError } from './body-limit.js';
 import { parseRetryAfterMs } from './net-atoms.js';
 import { RedirectRefusedError, findPathHazard } from './url-safety.js';
 import { isPublicAddress } from '../netguard/address.js';
 import { retryAfterToMs } from '../internal/retry-after.js';
-import { cancellableSleep } from '../internal/sleep.js';
 
 // ---------------------------------------------------------------------------
 // createApiClient
@@ -904,6 +912,26 @@ export function detectEdgeBlock(input: {
     if ((marker.anyStatus || refusal) && marker.test(body)) return { vendor: marker.vendor };
   }
   return null;
+}
+
+/**
+ * Throw {@link EdgeBlockedError} when `res` is a CDN/WAF refusal per
+ * {@link detectEdgeBlock}; otherwise return. Replaces the two-line
+ * `detectEdgeBlock(…)` → `throw new EdgeBlockedError(…)` pair repeated at ~47
+ * fleet sites (`throwIfEdgeBlocked` in crowntowncompost and freshbooks,
+ * hellofresh ×4, honeybook, evite, …; fleet centralization 2026-12-05,
+ * code-B A9). Call it before treating a non-2xx as a credential failure.
+ */
+export function assertNotEdgeBlocked(
+  res: { status: number; headers?: EdgeBlockHeaders; body?: string },
+  where: { service: string; method?: string; path?: string },
+): void {
+  const edge = detectEdgeBlock({
+    status: res.status,
+    ...(res.headers !== undefined ? { headers: res.headers } : {}),
+    ...(res.body !== undefined ? { body: res.body } : {}),
+  });
+  if (edge !== null) throw new EdgeBlockedError(res.status, edge.vendor, where);
 }
 
 /** Options for {@link parseJsonBody}. All optional; the request fields only enrich the error message. */
@@ -2063,6 +2091,28 @@ export class CookieJar {
   /** The current value of a cookie, or `undefined` when absent/deleted. */
   get(name: string): string | undefined {
     return this.jar.get(name);
+  }
+
+  /**
+   * Rebuild a jar from a rendered `Cookie` request header (the inverse of
+   * {@link CookieJar.header}) — how a cached session comes back off disk.
+   * Every `name=value` pair is a cookie: a request header carries no
+   * attributes, so nothing is read as `Max-Age`/`Expires` or a deletion. Pairs
+   * with no name or an empty value are skipped, as {@link CookieJar.absorb}
+   * skips them. Consolidates `jarFromHeader` in artsonia, crowntowncompost and
+   * ofw (fleet centralization 2026-12-05, code-B A6/B14).
+   */
+  static fromHeader(header: string): CookieJar {
+    const jar = new CookieJar();
+    for (const raw of header.split(';')) {
+      const eq = raw.indexOf('=');
+      if (eq <= 0) continue;
+      const name = raw.slice(0, eq).trim();
+      const value = raw.slice(eq + 1).trim();
+      if (name === '' || value === '') continue;
+      jar.jar.set(name, value);
+    }
+    return jar;
   }
 
   /** Render the `Cookie` request-header value: `name=value; name2=value2`. */

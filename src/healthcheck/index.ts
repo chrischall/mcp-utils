@@ -15,11 +15,13 @@ import type { McpToolErrorKind } from '../errors/index.js';
 import { EdgeBlockedError, detectEdgeBlock } from '../http/index.js';
 import { edgeBlockOf } from '../internal/edge-block.js';
 import { serverInfoOf } from '../internal/server-info.js';
+import { applyToolOverrides, type ToolConfigOverrides } from '../internal/tool-overrides.js';
 import type { ServerInfo } from '../internal/server-info.js';
 import { z } from 'zod';
 
 export { serverInfoOf };
 export type { ServerInfo } from '../internal/server-info.js';
+export type { ToolAnnotationOverrides, ToolConfigOverrides } from '../internal/tool-overrides.js';
 
 /**
  * The `server` block every fleet healthcheck result carries — credential,
@@ -109,7 +111,7 @@ export interface CredentialState {
  * `prefix`, `hostLabel`, the optional `probePath`, and the two functions that
  * reach the outside world (`resolveCredential`, `probeFn`).
  */
-export interface RegisterCredentialHealthcheckToolArgs extends HealthcheckServerInfoOption {
+export interface RegisterCredentialHealthcheckToolArgs extends HealthcheckServerInfoOption, ToolConfigOverrides {
   /**
    * The `McpServer` to register the tool on — the same type
    * `RegisterBridgeHealthcheckToolArgs` takes. NOT a structural
@@ -474,7 +476,7 @@ export function registerCredentialHealthcheckTool(
 ): void {
   args.server.registerTool(
     `${args.prefix}_healthcheck`,
-    {
+    applyToolOverrides({
       title: 'Verify credentials and upstream reachability',
       description: `${credentialHealthcheckDescription(args.hostLabel)} Call this when a real tool fails and you want to know which hop broke.`,
       annotations: {
@@ -484,7 +486,7 @@ export function registerCredentialHealthcheckTool(
         openWorldHint: true,
       },
       inputSchema: z.object({}),
-    },
+    }, { _meta: args._meta, annotations: args.annotations }),
     async () => runCredentialHealthcheck(args),
   );
 }

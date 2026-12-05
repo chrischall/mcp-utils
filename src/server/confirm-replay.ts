@@ -21,6 +21,7 @@
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { applyToolOverrides } from '../internal/tool-overrides.js';
 import { textResult } from '../response/index.js';
 import {
   currentScope,
@@ -63,14 +64,14 @@ export function registerConfirmTool(server: McpServer, options: ConfirmToolOptio
   setConfirmTool(server, { ...options, store });
   server.registerTool(
     options.name,
-    {
+    applyToolOverrides({
       description: options.description ?? CONFIRM_TOOL_DESCRIPTION,
       // It performs whichever write it confirms.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       inputSchema: z.object({
         confirmToken: z.string().min(1).describe('The confirmToken from a "confirmation-required" response on this server.'),
       }),
-    },
+    }, { _meta: options._meta, annotations: options.annotations }),
     async ({ confirmToken }, ctx) => {
       // Check the principal BEFORE taking, so a caller holding someone else's
       // token cannot even burn their entry.

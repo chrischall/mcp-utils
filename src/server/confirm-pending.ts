@@ -26,6 +26,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { McpServer } from '@modelcontextprotocol/server';
+import type { ToolAnnotationOverrides } from '../internal/tool-overrides.js';
 
 /** One gated call that returned a phase-1 preview. */
 export interface PendingCall {
@@ -147,6 +148,10 @@ export interface ConfirmToolOptions {
   principalScope?: () => string | undefined;
   /** Where arguments are kept; default {@link processPendingCalls}. */
   store?: PendingCallStore;
+  /** The confirm tool's `_meta`, e.g. the `_meta.mint` hint. */
+  _meta?: Record<string, unknown>;
+  /** Merged key by key over the confirm tool's default annotations. */
+  annotations?: ToolAnnotationOverrides;
 }
 
 type Handler = (...args: unknown[]) => unknown;

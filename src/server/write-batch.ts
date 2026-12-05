@@ -53,6 +53,7 @@ import { currentCallSignal } from '../cancel/index.js';
 import { readEnvVar, type EnvSource } from '../config/index.js';
 import { messageOf, redactSecrets } from '../errors/index.js';
 import { textResult } from '../response/index.js';
+import { applyToolOverrides, type ToolAnnotationOverrides, type ToolConfigOverrides } from '../internal/tool-overrides.js';
 import { confirmTokenParam } from './confirm-token.js';
 import { CONFIRM_FLOW_SENTENCE, confirmWrite, type ConfirmWriteOptions } from './confirm-write.js';
 
@@ -66,24 +67,38 @@ export interface WritePlan<State> {
   state: State;
 }
 
-/** Tool annotations, as `registerTool` takes them. */
-export interface WriteAnnotations {
-  readOnlyHint?: boolean;
-  destructiveHint?: boolean;
-  idempotentHint?: boolean;
-  openWorldHint?: boolean;
-  title?: string;
-}
+/**
+ * Tool annotations for a write, merged key by key over the default
+ * (`readOnlyHint: false, destructiveHint: true, openWorldHint: true`).
+ */
+export type WriteAnnotations = ToolAnnotationOverrides;
 
 /** A gated write in two halves. Build one with {@link defineWrite}. */
 export interface WriteDefinition<Schema extends z.ZodObject = z.ZodObject, State = unknown, Result = unknown> {
   name: string;
-  /** The tool description; {@link CONFIRM_FLOW_SENTENCE} is appended. */
+  /** The tool description; {@link CONFIRM_FLOW_SENTENCE} is appended (unless `gate: false`). */
   description: string;
-  /** The arguments, WITHOUT `confirmToken` (added for you). */
+  /** The arguments, WITHOUT `confirmToken` (added for you unless `gate: false`). */
   inputSchema: Schema;
-  /** Default: a write that reaches other people — `destructiveHint: true`. */
+  /**
+   * Merged key by key over the default — a write that reaches other people:
+   * `readOnlyHint: false, destructiveHint: true, openWorldHint: true`. A key
+   * left out keeps the default, so `{ destructiveHint: false }` is enough for
+   * an additive write. (Every default matches the MCP spec's own default for
+   * an absent key, so the merge publishes nothing a client reads differently.)
+   */
   annotations?: WriteAnnotations;
+  /** The single tool's `_meta`, e.g. the `_meta.mint` hint. Passed through as given. */
+  _meta?: Record<string, unknown>;
+  /**
+   * `false` registers the single tool WITHOUT the confirm gate — no
+   * `confirmToken`, no confirm sentence, plan → execute → render at once — for
+   * a write that reaches nobody else (a draft, a local label) but should still
+   * be an op in a batch, where the batch's one approval covers it. Default
+   * `true`. Replaces outlook's `registerUngatedWrite`, which swallowed
+   * `registerWrite`'s tool by patching `registerTool`.
+   */
+  gate?: boolean;
   /** Validate, read, describe. Must not change anything. */
   plan(args: z.infer<Schema>, ctx: ServerContext): WritePlan<State> | Promise<WritePlan<State>>;
   /** Do it. Called only after the gate passed. */
@@ -112,7 +127,10 @@ const DEFAULT_ANNOTATIONS: WriteAnnotations = { readOnlyHint: false, destructive
 
 /**
  * Register `def` as an ordinary gated tool — plan, `confirmWrite`, execute —
- * and make it available to a batch tool on the same server.
+ * and make it available to a batch tool on the same server. With
+ * `gate: false` the single tool runs plan → execute with no confirmation (it
+ * is still gated as a batch op). `_meta` and `annotations` go onto the
+ * registered tool, so no server has to patch `registerTool` to add them.
  */
 export function registerWrite<Schema extends z.ZodObject, State, Result>(
   server: McpServer,
@@ -122,23 +140,48 @@ export function registerWrite<Schema extends z.ZodObject, State, Result>(
   if (!map) writes.set(server, (map = new Map()));
   map.set(def.name, def as AnyWrite);
 
+  const overrides = { annotations: def.annotations, _meta: def._meta };
+  const render = (result: Result): CallToolResult => (def.render ? def.render(result) : textResult(result));
+
+  if (def.gate === false) {
+    // Through the untyped signature: the SDK's overloads cannot see that a
+    // generic `Schema extends z.ZodObject` is a valid input schema.
+    (server as unknown as { registerTool: UntypedRegister }).registerTool(
+      def.name,
+      applyToolOverrides({ description: def.description, annotations: DEFAULT_ANNOTATIONS, inputSchema: def.inputSchema }, overrides),
+      async (args: Record<string, unknown>, ctx: ServerContext) => {
+        const { state } = await def.plan(args as z.infer<Schema>, ctx);
+        return render(await def.execute(state, ctx));
+      },
+    );
+    return;
+  }
+
   server.registerTool(
     def.name,
-    {
-      description: `${def.description} ${CONFIRM_FLOW_SENTENCE}`,
-      annotations: def.annotations ?? DEFAULT_ANNOTATIONS,
-      inputSchema: def.inputSchema.extend({ confirmToken: confirmTokenParam }),
-    },
+    applyToolOverrides(
+      {
+        description: `${def.description} ${CONFIRM_FLOW_SENTENCE}`,
+        annotations: DEFAULT_ANNOTATIONS,
+        inputSchema: def.inputSchema.extend({ confirmToken: confirmTokenParam }),
+      },
+      overrides,
+    ),
     async (input: Record<string, unknown>, ctx: ServerContext) => {
       const { confirmToken, ...args } = input as Record<string, unknown> & { confirmToken?: string };
       const { gate, state } = await def.plan(args as z.infer<Schema>, ctx);
       const confirmed = await confirmWrite(ctx, { ...gate, tool: def.name, confirmToken, args });
       if (confirmed) return confirmed as CallToolResult;
-      const result = await def.execute(state, ctx);
-      return def.render ? def.render(result) : textResult(result);
+      return render(await def.execute(state, ctx));
     },
   );
 }
+
+type UntypedRegister = (
+  name: string,
+  config: Record<string, unknown>,
+  cb: (args: Record<string, unknown>, ctx: ServerContext) => Promise<CallToolResult>,
+) => unknown;
 
 /** Options for {@link registerBatchTool}. */
 export interface BatchToolOptions {
@@ -155,6 +198,10 @@ export interface BatchToolOptions {
   env?: EnvSource;
   /** Prepended to the generated description (which lists the batchable writes). */
   description?: string;
+  /** The batch tool's `_meta`, e.g. the `_meta.mint` hint. */
+  _meta?: ToolConfigOverrides['_meta'];
+  /** Merged key by key over the batch tool's default annotations. */
+  annotations?: ToolConfigOverrides['annotations'];
 }
 
 const warnedMaxOps = new Set<string>();
@@ -315,7 +362,7 @@ export function registerBatchTool(server: McpServer, options: BatchToolOptions):
 
   server.registerTool(
     options.name,
-    {
+    applyToolOverrides({
       description,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       inputSchema: z.object({
@@ -334,7 +381,7 @@ export function registerBatchTool(server: McpServer, options: BatchToolOptions):
           .max(maxOps ?? Number.MAX_SAFE_INTEGER),
         confirmToken: confirmTokenParam,
       }),
-    },
+    }, { _meta: options._meta, annotations: options.annotations }),
     async (input, ctx) => {
       if (off) refuse(off);
       const prepared = prepare(input.ops, registry);
@@ -359,7 +406,13 @@ export function registerBatchTool(server: McpServer, options: BatchToolOptions):
       if (currentCallSignal()?.aborted) refuse('Cancelled while planning; nothing was previewed or run.');
 
       const previews = prepared.map((op) => opPreview(op, plans.get(op.index)?.gate));
-      const summaries = prepared.map((op) => plans.get(op.index)?.gate.summary ?? `${op.def.name} (after op ${op.refs[0]!.from})`);
+      // A planned op without a summary is named by its tool; only an op that
+      // was NOT planned (it has refs) is "after op N".
+      const summaries = prepared.map((op) => {
+        const plan = plans.get(op.index);
+        if (plan) return plan.gate.summary ?? op.def.name;
+        return `${op.def.name} (after op ${op.refs[0]!.from})`;
+      });
       const confirmed = await confirmWrite(ctx, {
         tool: options.name,
         action: 'batch.write',

@@ -114,6 +114,24 @@ describe('registerWrite', () => {
 });
 
 describe('registerBatchTool', () => {
+  it('previews a planned op whose gate has no summary by its tool name', async () => {
+    const bare = defineWrite({
+      name: 'thing_bare',
+      description: 'No summary.',
+      inputSchema: z.object({ id: z.number() }),
+      plan: (args) => ({ gate: { action: 'thing.bare', account: undefined, target: args.id, payload: args }, state: args }),
+      execute: async () => ({}),
+    });
+    const h = await createTestHarness((s) => {
+      registerWrite(s, bare);
+      registerBatchTool(s, { name: 'thing_batch' });
+    });
+    const phase1 = json(await h.callTool('thing_batch', { ops: [{ tool: 'thing_bare', args: { id: 7 } }] }));
+    expect(phase1.status).toBe('confirmation-required');
+    expect(String((phase1.preview as Json).action)).toContain('(0) thing_bare');
+    await h.close();
+  });
+
   it('previews every op under one token, then runs them in order, feeding one op\'s output into the next', async () => {
     const h = await createTestHarness(register);
     const ops = [

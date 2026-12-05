@@ -65,6 +65,7 @@ import type { Capability } from '@fetchproxy/protocol';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { truncateErrorMessage, messageOf, isTimeoutError } from '../errors/index.js';
 import { edgeBlockOf } from '../internal/edge-block.js';
+import { applyToolOverrides, type ToolConfigOverrides } from '../internal/tool-overrides.js';
 
 // ---------------------------------------------------------------------------
 // Re-exports — single import site for the bridge primitives (design: re-export,
@@ -370,8 +371,30 @@ export function deadlineForCaptureWindow(
   return Math.max(fetchTimeoutMs ?? SERVER_DEFAULT_FETCH_TIMEOUT_MS, floor);
 }
 
+/**
+ * The bridge's default concentrator port — what `@fetchproxy/server` binds when
+ * neither `port` nor the `FETCHPROXY_WS_PORT` env var is given.
+ *
+ * For display and docs only. Do NOT pass it as `port`: an explicit number
+ * outranks `FETCHPROXY_WS_PORT`, so hard-coding it (as ~37 fleet MCPs did with
+ * `readPortEnv('<SVC>_WS_PORT', 37_149)`) silently defeats the fleet-wide
+ * override. Leave `port` unset unless overriding, e.g.
+ * `port: readPortEnv('<SVC>_WS_PORT')` (undefined when unset).
+ */
+export const FETCHPROXY_DEFAULT_PORT = 37149;
+
 /** Options for {@link createFetchproxyTransport}. */
 export type CreateFetchproxyTransportOptions = FetchproxyServerOpts & {
+  /**
+   * The bridge port. Leave it UNSET unless this MCP genuinely needs its own
+   * port: when absent (or `undefined`) it is not forwarded at all, so
+   * `@fetchproxy/server` applies `FETCHPROXY_WS_PORT ?? 37149`
+   * ({@link FETCHPROXY_DEFAULT_PORT}). Passing `37149` literally — or a
+   * `readPortEnv(..., 37149)` result — overrides that env var for no gain.
+   * For a per-service override use `readPortEnv('<SVC>_WS_PORT')`, which
+   * returns `undefined` when the variable is unset.
+   */
+  port?: number;
   /**
    * Env var name that gates stderr role/lifecycle logging (e.g. `REDFIN_DEBUG`).
    * The value is read defensively — empty / `'null'` / `${...}` placeholders are
@@ -497,8 +520,12 @@ export function createFetchproxyTransport<T = FetchproxyTransport>(
   // informative rejection is the one that arrives. A no-op when
   // `captureWindowMs` is absent, which is every existing consumer.
   const derivedDeadline = deadlineForCaptureWindow(rest.fetchTimeoutMs, captureWindowMs);
+  // An unset port is NOT forwarded (not even as `port: undefined`), so the
+  // bridge's own `FETCHPROXY_WS_PORT ?? 37149` default applies.
+  const { port, ...restNoPort } = rest;
   const serverOpts: FetchproxyServerOpts = {
-    ...rest,
+    ...restNoPort,
+    ...(port !== undefined ? { port } : {}),
     ...(derivedDeadline !== undefined ? { fetchTimeoutMs: derivedDeadline } : {}),
   };
 
@@ -1099,7 +1126,7 @@ export interface HealthcheckPath {
 export type BridgeHealthcheckTransport = Pick<FetchproxyTransport, 'runProbe' | 'status'>;
 
 /** Options for {@link registerBridgeHealthcheckTool}. */
-export interface RegisterBridgeHealthcheckToolArgs extends HealthcheckServerInfoOption {
+export interface RegisterBridgeHealthcheckToolArgs extends HealthcheckServerInfoOption, ToolConfigOverrides {
   /** The `McpServer` to register the tool on. */
   server: McpServer;
   /** Tool-name + host-banner prefix, e.g. `'compass'` → `compass_healthcheck`. */
@@ -1603,7 +1630,7 @@ export async function runBridgeHealthcheck(
 export function registerBridgeHealthcheckTool(args: RegisterBridgeHealthcheckToolArgs): void {
   args.server.registerTool(
     `${args.prefix}_healthcheck`,
-    {
+    applyToolOverrides({
       title: 'Verify the ContextMint Bridge connection end-to-end',
       description: `${bridgeHealthcheckDescription(args.hostLabel, args.probePath)} Call this when a real tool fails and you want to know which hop broke.`,
       annotations: {
@@ -1613,7 +1640,7 @@ export function registerBridgeHealthcheckTool(args: RegisterBridgeHealthcheckToo
         openWorldHint: true,
       },
       inputSchema: z.object({}),
-    },
+    }, { _meta: args._meta, annotations: args.annotations }),
     async () => runBridgeHealthcheck(args),
   );
 }
@@ -1634,6 +1661,8 @@ export type {
   HealthcheckServerInfoOption,
   HealthcheckToolResult,
   RegisterCredentialHealthcheckToolArgs,
+  ToolAnnotationOverrides,
+  ToolConfigOverrides,
 } from '../healthcheck/index.js';
 
 import {
@@ -1654,7 +1683,7 @@ import { z } from 'zod';
  * the three fields the tool itself owns (`server`, `prefix`, `hostLabel`), so
  * a server adopting this does not restate them.
  */
-export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerInfoOption {
+export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerInfoOption, ToolConfigOverrides {
   server: RegisterBridgeHealthcheckToolArgs['server'];
   /** Tool-name prefix; the tool is `${prefix}_healthcheck`. */
   prefix: string;
@@ -1667,9 +1696,9 @@ export interface RegisterAdaptiveHealthcheckToolArgs extends HealthcheckServerIn
    */
   usingBridge: () => boolean;
   /** The bridge arm's options. `serverInfo` is the tool's, set once at the top level. */
-  bridge: Omit<RegisterBridgeHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo'>;
+  bridge: Omit<RegisterBridgeHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo' | '_meta' | 'annotations'>;
   /** The credential arm's options. `serverInfo` is the tool's, set once at the top level. */
-  credential: Omit<RegisterCredentialHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo'>;
+  credential: Omit<RegisterCredentialHealthcheckToolArgs, 'server' | 'prefix' | 'hostLabel' | 'serverInfo' | '_meta' | 'annotations'>;
 }
 
 /**
@@ -1709,7 +1738,7 @@ export function registerAdaptiveHealthcheckTool(args: RegisterAdaptiveHealthchec
 
   server.registerTool(
     `${prefix}_healthcheck`,
-    {
+    applyToolOverrides({
       title: 'Verify this server can reach its upstream',
       description:
         `Reports which hop is broken when a real tool fails, for whichever path this server is actually using. ` +
@@ -1722,7 +1751,7 @@ export function registerAdaptiveHealthcheckTool(args: RegisterAdaptiveHealthchec
         openWorldHint: true,
       },
       inputSchema: z.object({}),
-    },
+    }, { _meta: args._meta, annotations: args.annotations }),
     async () =>
       usingBridge()
         ? runBridgeHealthcheck({ server, prefix, hostLabel, ...bridge, ...named })
@@ -1893,7 +1922,12 @@ export interface CaptureBearerHeaderOptions {
    * import, so a host-supplied env is honoured.
    */
   windowMs: number;
-  /** The fetchproxy concentrator port (`readPortEnv('<SVC>_WS_PORT', 37149)`). */
+  /**
+   * The bridge port. Leave it UNSET unless overriding: when absent it is not
+   * forwarded, so `@fetchproxy/server` applies `FETCHPROXY_WS_PORT ?? 37149`.
+   * For a per-service override pass `readPortEnv('<SVC>_WS_PORT')` (undefined
+   * when unset) — never a literal `37149`, which defeats `FETCHPROXY_WS_PORT`.
+   */
   port?: number;
   /** This MCP's name and version, as `createFetchproxyTransport` takes them. */
   serverName: string;

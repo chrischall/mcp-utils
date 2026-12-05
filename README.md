@@ -34,7 +34,7 @@ import light:
 
 | Import | Contents |
 | --- | --- |
-| `@chrischall/mcp-utils` | core barrel: `server` + `response` + `errors` + `config` + `fs` + `http` + `cancel` + `caller` + `concurrency` + `dates` + `zod` + `auth` + `scrape` |
+| `@chrischall/mcp-utils` | core barrel: `server` + `response` + `errors` + `config` + `fs` + `http` + `cancel` + `caller` + `concurrency` + `dates` + `zod` + `auth` + `scrape` + `mint` + `json` |
 | `@chrischall/mcp-utils/session` | session registry, session store, state persistence, token manager, cookie-session manager |
 | `@chrischall/mcp-utils/fetchproxy` | fetchproxy transport adapter, bot-wall / retry / concurrency helpers |
 | `@chrischall/mcp-utils/healthcheck` | credential-style healthcheck factory (no fetchproxy peer needed) |
@@ -44,8 +44,12 @@ import light:
 | `@chrischall/mcp-utils/html` | opt-in HTML scraping helpers (needs `node-html-parser`) |
 | `@chrischall/mcp-utils/convert` | attachments → model-readable content: PDF → Markdown or page images, .xlsx/.xlsm → one CSV per sheet, .pptx → per-slide Markdown plus embedded pictures; hostile-input caps, never a silent cut (optional peers `unpdf`, `exceljs`, `fflate`, `fast-xml-parser`, `@napi-rs/canvas`, loaded per format) |
 | `@chrischall/mcp-utils/rich` | message bodies: tolerant HTML parse → sanitised HTML / plain text / Markdown / links (hidden content dropped), and Markdown → safe HTML for sending (no dependencies) |
+| `@chrischall/mcp-utils/mint` | `_meta.mint` context-group hints for mcp-host: the domain/intent vocabulary, a per-domain `mintMeta` builder, `withMintMeta`, and `validateMintHint` (zero-dep; also in the core barrel) |
 | `@chrischall/mcp-utils/scrape` | convenience alias for the zero-dep `scrape` module (also in the core barrel) |
-| `@chrischall/mcp-utils/test` | in-memory test harness for tool registration |
+| `@chrischall/mcp-utils/test` | in-memory test harness for tool registration, plus the fleet contract-test kit (stdio boot, annotation / mint / packaging checks, confirm helpers, home-leak guard) |
+| `@chrischall/mcp-utils/test/vitest` | `defineFleetConfig` — the fleet `vitest.config.ts` preset |
+| `@chrischall/mcp-utils/bundle` | `fleetBundleOptions` / `runBundle` — the fleet esbuild bundle (also the `mcp-utils-bundle` CLI) |
+| `@chrischall/mcp-utils/tsconfig/base.json`, `…/tsconfig/test.json` | tsconfig presets to `extends` (build; typecheck src + tests) |
 
 See **[`docs/CLIENT-BEHAVIOUR.md`](docs/CLIENT-BEHAVIOUR.md)** for what MCP
 clients measurably support and *honour* — including why an unannotated tool
@@ -436,6 +440,19 @@ registerBatchTool(server, { name: 'sw_batch' }); // after the writes: its descri
 ] }
 ```
 
+**`_meta`, annotations and ungated writes.** A definition's `_meta` (e.g. the
+`_meta.mint` hint) goes onto the registered tool, and its `annotations` merge
+key by key over the default (`readOnlyHint: false, destructiveHint: true,
+openWorldHint: true`), so `{ destructiveHint: false }` is enough for an additive
+write. `gate: false` registers the single tool without the confirm gate — no
+`confirmToken`, no confirm sentence, plan → execute at once — for a write that
+reaches nobody else but should still be a batch op, under the batch's one
+approval. `registerBatchTool` and `registerConfirmTool` take `_meta` and
+`annotations` too, as do `registerSessionTools` and the healthcheck factories
+(`registerCredentialHealthcheckTool`, `registerBridgeHealthcheckTool`,
+`registerAdaptiveHealthcheckTool`). None of them needs a Proxy or a patched
+`registerTool` any more.
+
 Every op is validated before anything is previewed; ops without refs are
 planned and bound by their gates, ops with refs by their arguments (shown as
 `<expense_id from op 0>`) and planned when they run. One gate covers the list,
@@ -666,6 +683,36 @@ was written with knowledge of the API and may keep an image on purpose
 (viator's `compactProduct` keeps `coverImageUrl`). `full` returns the data
 untouched (the projector never runs); `raw` stays indented, as `viewResult`.
 
+**The `brief` rung — `briefLine` / `briefDate` / `briefResult` / `briefViewParam`.**
+mcp-host's context-groups contract, which ~55 repos hand-rolled: one line per
+item, `title — <YYYY-MM-DD | no date> — <status>`, at most `BRIEF_MAX` (120)
+characters, cut title first (down to `BRIEF_TITLE_FLOOR`, 24) then status, each
+cut ending in `…`; a title starting `-- `, a bare `--`, or `\` gets one leading
+`\`. Notes start `-- ` (`BRIEF_NONE`, `-- N of M shown`, `BRIEF_MORE`,
+`-- error: …`), and the answer is the untrusted envelope with `data: string[]`.
+`briefDate` reads an instant in the USER's zone (`MCP_USER_TZ`), never UTC by
+accident, and keeps the date a zone-less ISO string names.
+
+```ts
+import { briefDate, briefLine, createViewKit } from '@chrischall/mcp-utils';
+
+const kit = createViewKit(['compact', 'full'], {
+  brief: { whoWrote: 'Event names are written by the organizers.' }, // opt-in; omitted = unchanged
+});
+// inputSchema: { view: kit.viewArg('Items are your sign-ups.') }   // compact | full | brief
+if (kit.isBrief(args.view)) {
+  return kit.briefResult(
+    rows.map((r) => briefLine({ title: r.name, date: briefDate(r.start), status: r.status })),
+    { total, errors },
+  );
+}
+return kit.viewResponse(args.view, rows);
+```
+
+Unbound: `briefViewParam(rungs, note?)` (rungs may be just `['full']`),
+`briefResult(lines, { whoWrote?, header?, total?, shown?, more?, errors? })`,
+`briefNotes`, `briefNote`, `briefFlat`, `escapeBriefTitle`, `isBriefView`.
+
 ### `errors` — helpful errors
 
 `McpToolError` and its subclasses (`SessionNotAuthenticatedError`,
@@ -790,7 +837,8 @@ import { requireEnvVar, parseBoolEnv, readPortEnv, expandPath } from '@chrischal
 
 const apiKey = requireEnvVar('MY_API_KEY');
 const debug = parseBoolEnv('MY_DEBUG', { default: false });
-const port = readPortEnv('MY_WS_PORT', 37149);  // placeholder/NaN/out-of-range → fallback
+const port = readPortEnv('MY_HTTP_PORT', 8080);  // placeholder/NaN/out-of-range → fallback
+const wsPort = readPortEnv('MY_WS_PORT');       // no fallback → undefined (leave a bridge port unset)
 const home = expandPath('~/.config/my-mcp');
 ```
 
@@ -807,7 +855,13 @@ const password = requireEnvVar('MY_PASSWORD', { trim: false }); // ' p4ss ' stay
 `readPortEnv` parses a TCP port with the same placeholder hardening as
 `readEnvVar`, plus integer + `1..65535` range validation — so an unexpanded
 `${MY_WS_PORT}` or junk falls back to the default instead of handing `NaN` to
-the server.
+the server. For a **fetchproxy bridge port, omit the fallback**:
+`readPortEnv('MY_WS_PORT')` returns `undefined` when unset, and
+`createFetchproxyTransport` / `captureBearerHeader` then forward no port at all,
+so `@fetchproxy/server` applies `FETCHPROXY_WS_PORT ?? 37149`. A `37149`
+fallback always wins and silently defeats `FETCHPROXY_WS_PORT`.
+`FETCHPROXY_DEFAULT_PORT` (from `@chrischall/mcp-utils/fetchproxy`) names the
+default for display — don't pass it as `port`.
 
 `loadDotenvSafely` is a no-throw `.env` loader (returns `false` instead of
 failing when the file is absent).
@@ -831,6 +885,22 @@ const communities = loadCommunities();  // parses + caches; re-reads only on pat
 A successful parse is cached; a missing/unreadable file, invalid JSON, or a
 non-string-array logs one stderr warning and negative-caches (returns defaults
 without re-reading). Pass `readFile` to inject a reader in tests.
+
+#### `deferredEnv` — a required secret that fails on use, not at boot
+
+```ts
+import { deferredEnv, createApiClient } from '@chrischall/mcp-utils';
+
+const token = deferredEnv('TEMPO_API_TOKEN', { hint: 'Create one under Settings → API integration.' });
+const api = createApiClient({ baseUrl, getToken: token.get, serviceName: 'Tempo' });
+```
+
+Reads the variable once through `readEnvVar` and never throws while the server
+boots; `get()` throws an `McpToolError` (`kind: 'no_credential'`, the hint
+attached) on first use. `configured` / `value` / `error` are there for a
+healthcheck. Replaces the hand-rolled `configError` holder.
+
+---
 
 ### `fs` — streaming file helpers (uploads) & binary output
 
@@ -950,7 +1020,7 @@ from a clone of this repo: `node scripts/audit-fs-confinement.mjs ../your-mcp
 ### `http` — bearer API-client kit
 
 `createApiClient` plus building blocks: `buildQueryString`, `buildOptionalBody`,
-`formatApiError`, `parseLinkHeader`, `parseCookieJar`, `mergeSetCookies`,
+`formatApiError`, `parseLinkHeader`, `parseCookieJar`, `mergeSetCookies`, `setCookiesOf`,
 `parseCookieHeader`,
 `runBoundedBatch`, `createThrottle`, `createResponseCache`, `parseRetryAfterMs`,
 `fetchBounded`, the URL-safety atoms `apiPath`, `readOriginEnv`,
@@ -1334,6 +1404,16 @@ import { mergeSetCookies } from '@chrischall/mcp-utils';
 if (mergeSetCookies(this.jar, res.headers)) await this.save();
 ```
 
+`assertNotEdgeBlocked({ status, headers?, body? }, { service, method?, path? })`
+throws `EdgeBlockedError` when `detectEdgeBlock` recognises a CDN/WAF refusal,
+and returns otherwise — call it before reading a non-2xx as a bad credential.
+`CookieJar.fromHeader(header)` rebuilds a jar from a rendered `Cookie` header.
+
+`setCookiesOf(headers)` returns every `Set-Cookie` value as a `string[]`,
+preferring `Headers.getSetCookie()` (one entry per cookie — unlike
+`headers.get('set-cookie')`, which comma-joins them) and returning `[]` when
+`headers` is missing, so a hand-rolled response double never throws.
+
 `UpstreamHttpError(status, message)` is a directly-`throw new`-able,
 status-carrying HTTP error — the manual-throw parallel to `ApiError` (which
 `createApiClient` throws internally). It `extends ApiError`, so both the
@@ -1411,6 +1491,12 @@ cancelled is not fetched for until the deadline. It always returns a full-length
 input-ordered array. `setTimer`/`clearTimer` are injectable for tests. This
 hoists zillow's bulk-tool deadline + `pending`-backfill primitive.
 
+`withTimeout(promise, ms, { label?, error?, onTimeout? })` rejects with an
+`McpToolError` (`kind: 'timeout'`, `'<label> timed out after <ms> ms.'`) when
+`ms` passes first, clearing its timer either way; `withTimeoutOr(promise, ms,
+fallback)` resolves to `fallback` on timeout or rejection, for best-effort
+enrichment. Neither cancels the work — use `onTimeout` to abort it.
+
 ### `cancel` — the caller's cancellation, made ambient
 
 MCP clients cancel, and the SDK delivers it: `ctx.mcpReq.signal` aborts with
@@ -1425,7 +1511,7 @@ handler's whole async extent, so code several layers down can honour it
 without every tool threading it through:
 
 ```ts
-import { currentCallSignal, killOnCancel, throwIfCancelled } from '@chrischall/mcp-utils';
+import { cancellableSleep, currentCallSignal, killOnCancel, throwIfCancelled } from '@chrischall/mcp-utils';
 
 // `createApiClient` already folds it into its own timeout — nothing to do.
 // For a raw fetch:
@@ -1441,6 +1527,10 @@ try { /* … */ } finally { done(); }   // the disposer is required
 
 // For a long loop with no fetch to hang the signal on:
 for (const page of pages) { throwIfCancelled(); /* … */ }
+
+// For a wait between attempts (poll interval, retry backoff) — stops the
+// moment the call is cancelled instead of sleeping its full length:
+await cancellableSleep(2_000);
 ```
 
 It cancels nothing by itself: it carries a signal, and the code that owns an
@@ -1607,6 +1697,30 @@ todayIso({ timeZone: 'America/Los_Angeles' });  // the venue's date
 todayIso(new Date(2026, 0, 5));                 // legacy form: pinned clock (tests)
 ```
 
+**Zoned wall clock.** A hosted child runs in UTC, so any wall time must name
+its IANA zone (lifted from ofw-mcp `timestamps.ts`):
+
+```ts
+import { zonedWallTimeToInstant, toIsoWithOffset, isoDateInZone, offsetAt, requireIanaZone } from '@chrischall/mcp-utils';
+
+zonedWallTimeToInstant('2026-07-27T23:31:09', 'America/New_York'); // 2026-07-28T03:31:09Z
+toIsoWithOffset(instant, 'America/New_York');  // '2026-07-27T23:31:09-04:00'
+isoDateInZone(instant, 'America/New_York');    // '2026-07-27'
+offsetAt(instant, 'Asia/Kolkata');             // '+05:30'
+requireIanaZone(args.timeZone, 'America/New_York'); // refuses '-04:00', 'UTC-5', unknown names
+```
+
+Also `wallPartsInZone`, `zoneOffsetMinutes`, `formatUtcOffset`. An impossible
+wall time (Feb 30) or one carrying an offset throws `RangeError` instead of
+rolling over; a DST gap lands within the hour.
+
+### `json` — narrowing untyped upstream JSON (zero-dep)
+
+`isRecord(v)` / `asRecord(v)` (non-array object, else `undefined`),
+`asString(v, { trim?, allowEmpty? })` (blank is absent by default),
+`asNumber(v, { numericString? })` (finite only), `asBoolean`, `asArray`,
+`asStringArray`, `firstString(...vals)`. Never coerce across types unless asked.
+
 ### `scrape` — SSR JSON-store & page extraction (zero-dep)
 
 `decodeHtmlEntities`, `stripHtml`, `sanitizeJsLiterals`, `matchBalanced`,
@@ -1664,6 +1778,37 @@ attribute walk to its `>`, other scripts' bodies skipped to their `</script` —
 so a page of withheld `>`/`</script>` cannot make it backtrack (the regex it
 replaces took 27 s on 54 KB); the `id` match is exact, and a body over
 `NEXT_DATA_MAX_CHARS` (16 Mi chars, `maxChars` to change) is refused unparsed.
+
+### `mint` — `_meta.mint` context-group hints (zero-dep)
+
+The hints an mcp-host-hosted MCP publishes on each tool (`_meta.mint`): which
+canonical group the tool belongs to, which question it answers, whether it is
+the group's canonical read for that question, and the names of its subject and
+date-range arguments. The vocabulary is mcp-host's contract
+(`packages/core/src/mint-hints.ts`), restated once here so fleet repos stop
+copying it into `src/tools/hints.ts`. In the core barrel and on `/mint`.
+
+```ts
+import { mintMeta, validateMintHint } from '@chrischall/mcp-utils/mint';
+
+export const familyMeta = mintMeta('family');
+
+server.registerTool('x_list_events', {
+  description: '…',
+  inputSchema: { startDate: z.string(), endDate: z.string(), view: z.enum(['full', 'brief']).optional() },
+  annotations: { readOnlyHint: true },
+  _meta: familyMeta('whats-on', { canonical: true, when: { start: 'startDate', end: 'endDate' }, aliases: ['calendar'] }),
+}, handler);
+
+// in a hints test, over tools/list:
+expect(validateMintHint(tool._meta?.mint, { inputProperties: tool.inputSchema.properties, readOnly: tool.annotations?.readOnlyHint === true })).toEqual([]);
+```
+
+- **`MINT_DOMAINS`** / `MintDomain`, **`MINT_INTENTS`** / `MintIntent`, **`MINT_READ_INTENTS`** / `MintReadIntent` (the only intents `canonical` means anything on), **`MINT_HINT_KEYS`**, **`MAX_MINT_ALIASES`** (8), **`MAX_MINT_ALIAS_LENGTH`** (40).
+- **`MintHint<D>`**, `MintWhen`, `MintHintExtra`, **`MintMeta<D>`** (`{ mint: MintHint<D> }`, a type alias so it fits the SDK's `_meta`).
+- **`mintMeta(domain)`** → `(intent, extra?) => { mint }`: keys in contract order, `undefined` extras omitted, `when`/`aliases` copied. Does not validate.
+- **`withMintMeta(existing, hint)`** — `existing` `_meta` plus the `mint` key (replaced outright); never mutates.
+- **`validateMintHint(hint, { inputProperties?, readOnly? })`** → `string[]` of problems: non-object, unknown keys, missing/unknown `domain`/`intent`, `canonical` not `true` / not on a read intent / on a non-read-only tool, `subject`/`when` not non-empty argument names (or not in `inputProperties`), `aliases` empty, over 8, not 1–40 chars, or not lowercase. The host drops an invalid field silently, so this is where mistakes surface.
 
 ### `zod` — schema atoms
 
@@ -1795,6 +1940,12 @@ registerSessionTools(server, registry, {
     'extension is signed into; to read a different account, sign that tab into it.',
 });
 ```
+
+`_meta` puts one `_meta` (the mint hint) on all three tools, and
+`annotations: { register?, setActive?, context? }` merges per tool over the
+defaults — e.g. `{ register: { destructiveHint: false }, setActive: {
+destructiveHint: false } }` for a label-only registry, where neither write
+destroys anything.
 
 Includes `SessionStore`, `normalizeOrigin`, `AuthMode`, and `TokenManager`
 (with `TOKEN_REFRESH_SKEW_MS` for proactive refresh).
@@ -2060,6 +2211,24 @@ What a caller must never do with a store's contents:
 The permissions are the boundary, so keep them: never widen the file or
 directory mode, and never copy a store somewhere that does not apply them.
 
+#### `createEnvSessionCache` — the env-driven `session-cache.ts`
+
+```ts
+import { createEnvSessionCache, credentialBinding, reportCacheWriteFailure } from '@chrischall/mcp-utils/session';
+
+const persistence = createEnvSessionCache({
+  envPrefix: 'CROWNTOWN',                 // CROWNTOWN_SESSION_CACHE (default on), CROWNTOWN_SESSION_FILE
+  subdir: '.crowntowncompost-mcp',        // else <MCP_DATA_DIR|HOME>/<subdir>/session.json
+  boundTo: credentialBinding('login', username, password), // null → no cache
+  validate: (raw) => (isStored(raw) ? raw : null),
+});
+new CookieSessionManager({ …, persistence, onPersistError: reportCacheWriteFailure('crowntowncompost-mcp') });
+```
+
+`reportCacheWriteFailure(server, { what?, consequence? })` returns the
+`onPersistError` callback: one redacted stderr line, not fatal. Store a cookie
+session as its header and rebuild it with `CookieJar.fromHeader(header)`.
+
 ### `fetchproxy` — transport adapter *(subpath, optional peer)*
 
 ```ts
@@ -2254,7 +2423,7 @@ import { captureBearerHeader } from '@chrischall/mcp-utils/fetchproxy';
 const token = await captureBearerHeader({
   captures: [{ host: 'teams.cloud.microsoft', path: '/api/chatsvc/*', headerName: 'authorization' }],
   windowMs: readTtlMsEnv('TEAMS_CAPTURE_TIMEOUT', 30_000), // read per capture
-  port: readPortEnv('TEAMS_WS_PORT', 37_149),
+  port: readPortEnv('TEAMS_WS_PORT'), // undefined when unset → FETCHPROXY_WS_PORT ?? 37149
   serverName: PACKAGE_NAME,
   version: VERSION,
   what: 'a Teams token',
@@ -2681,7 +2850,11 @@ import {
 ```
 
 Requires the optional `node-html-parser` peer. Also provides `urlToPath`,
-`locationToSlug`, and `buildIdExtractor`.
+`locationToSlug`, and `buildIdExtractor`. `urlToPath` always returns a path
+starting with exactly one `/` (leading `//`, `\\` and tab/CR/LF tricks are
+collapsed), so joining it to a fixed origin can never change the host, and it
+**throws** on an absolute URL whose scheme is not http(s) (`javascript:`,
+`file:`, `x:@evil.com/…`) — fleet-audit#666/#675.
 
 Two HTML-to-text renderers, on purpose. `htmlToReadableText(html, { limit })`
 walks the DOM: block boundaries (`<p>`, `<li>`, `<td>`, `<br>`, …) become word
@@ -2905,6 +3078,11 @@ upstream file name or title. **`buildZip(entries, modifiedAt?)`** /
 **`crc32(bytes)`** — the minimal STORE/DEFLATE zip writer (ported from
 gemini-mcp `zip.ts`; no ZIP64, UTF-8 names, unsafe or duplicate names refused).
 
+**`registerUploadSlotsTool(server, { name, consumers, allowedMime?, maxBytes?, store?, noStoreHint?, slot?, _meta?, annotations? })`**
+registers the `<prefix>_upload_slots` tool: `{ files: [{ filename, mimeType? }] }`
+→ `{ slots, maxBytes? }`, read-only + open-world, refusing when there is no
+blob store (`blobStoreFromEnv()` by default) or a type outside `allowedMime`.
+
 ### `convert` — attachments → model-readable content *(subpath, optional peers)*
 
 Hosted clients (claude.ai) render only images inline; any other file
@@ -3056,6 +3234,163 @@ form or URL elicitation requests, so tests can drive stateless
 
 Also includes `versionSyncTest`, `mockFetchproxyBootstrap`, `setupClientMocks`,
 and `makeBootstrapResult`.
+
+#### Fleet contract-test kit
+
+The structural tests every fleet repo used to copy. Each check returns a
+problem list (`[]` = clean), like `versionSyncTest`, so one `toEqual([])` names
+every offender.
+
+```ts
+import {
+  defineServerBootSuite, listBundleTools, annotationProblems, expectMintHintContract,
+  checkPackaging, checkManifestRoster, checkReleaseFiles,
+} from '@chrischall/mcp-utils/test';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+// tests/server-boot.test.ts — bin with node_modules, bundle without them.
+defineServerBootSuite({ root: ROOT, minTools: 10, mustInclude: ['demo_healthcheck'], blankEnv: ['DEMO_API_KEY'] });
+
+// tests/tool-contract.test.ts — read off the WIRE, healthcheck included.
+let tools: ListedTool[] = [];
+beforeAll(async () => { tools = await listBundleTools({ root: ROOT, env: { DEMO_WS_PORT: '37198' } }); }, 120_000);
+it('annotations', () => expect(annotationProblems(tools)).toEqual([]));
+it('mint hints', () => expectMintHintContract(tools, { prefix: 'demo', domain: 'food' }));
+it('manifest roster', () => expect(checkManifestRoster({ root: ROOT, registered: tools, readme: true, prefix: 'demo' })).toEqual([]));
+it('packaging', () => expect(checkPackaging({ root: ROOT })).toEqual([]));
+it('release files', () => expect(checkReleaseFiles({ root: ROOT, versionFiles: ['src/version.ts'] })).toEqual([]));
+```
+
+- **Boot** — `stdioHandshake(entry, opts)` spawns with `process.execPath`,
+  sends `initialize` (2025-11-25 by default) → `notifications/initialized` →
+  `tools/list` (following `nextCursor`), and resolves `{ tools, names,
+  instructions, serverInfo, protocolVersion, stderr }`; it rejects with the
+  server's stderr on an early exit, an RPC error or the deadline.
+  `ensureBuilt(root)` runs `npm run build` only when an artifact is missing.
+  `listBundleTools` = build-if-needed + handshake on `dist/bundle.js`.
+  `defineServerBootSuite` registers the bin + bundle-in-a-temp-dir pair
+  (`build: 'build-if-missing' | 'skip-if-missing' | { command }`).
+- **Annotations** — `annotationViolations(tools, { requireOpenWorld, exempt })`
+  returns the offenders per rule: explicit boolean `readOnlyHint` and
+  `openWorldHint`; a boolean `destructiveHint` on every tool whose
+  `readOnlyHint !== true`; no destructive read; no `idempotentHint: false`
+  read; no non-boolean hint. The fleet copies split between
+  `readOnlyHint === false` and `!== true` for the write rule — they differ when
+  the hint is missing, which the spec reads as a (destructive) write, so the
+  stricter `!== true` is the rule. `annotationProblems` flattens it to lines.
+- **Mint hints** — `mintHintReport(tools, { prefix, domain, exempt,
+  healthcheck, requireOnEvery })` runs `validateMintHint` per tool (with its
+  input properties and read-only flag) plus: one domain per server, no
+  `<prefix>_` aliases, at most one canonical tool per read intent, a hint on
+  every tool but the healthcheck. Returns `{ problems, byIntent, canonical,
+  missing }`; `expectMintHintContract` asserts it clean.
+  `listRegisteredTools(register | register[])` is the in-process source of the
+  same full `tools/list` (annotations, `inputSchema`, `_meta`).
+- **Packaging** — `checkPackaging({ root, requireFiles, minServerSchema, minNode })`:
+  `repository.url`, public scoped access, `files`, one bin; plugin.json
+  `mcpServers` (never `mcp`) pointing at a real file; `.mcp.json` launching
+  `npx -y <pkg>`; server.json description ≤ 100, identifier, registry
+  `$schema` not older than 2025-12-11; and `checkManifestSchema` —
+  `$schema` present, `manifest_version` `0.3` (flags `0.2`), no legacy
+  `dxt_version`, only mcpb keys (`MCPB_MANIFEST_KEYS`), and a
+  `compatibility.runtimes.node` `>=` floor at Node 22 or above.
+  `checkManifestRoster` compares `manifest.json#tools` (and optionally the
+  README) with the served tools, both directions. `checkReleaseFiles` checks
+  every version-bearing JSON file equals `package.json` and is registered in
+  release-please `extra-files`, plus `package-name` and `initial-version: 0.1.0`.
+- **Confirm flows** — `confirmPreview(h, tool, args)` asserts phase 1
+  (`confirmation-required` + token) and returns it; `callConfirmed` runs both
+  phases (following a `confirmTool` when phase 1 names one). `ELICIT_ACCEPT` /
+  `ELICIT_DECLINE` are `createTestHarness` options for the prompt rail.
+  `restoreEnvAfterEach(keys | RegExp)` (default `CONFIRM_ENV_KEYS`), `textOf`,
+  and `fakeJwt(claims, { alg, header, signature })` for decode-only code.
+- **Hermetic home** — in a `setupFiles` entry:
+
+  ```ts
+  const state = isolateStateDir({
+    prefix: 'demo-test-',
+    env: { DEMO_TOKEN_CACHE: 'false', DEMO_TOKEN_FILE: (dir) => join(dir, 'token.json') },
+  });
+  installHomeLeakGuard({ stateDirs: ['.demo-mcp'], home: state.realHome });
+  ```
+
+  The guard samples `~/.demo-mcp` before the suite and fails it in `afterAll`
+  if a test created or wrote through it. A pre-existing dir is never deleted;
+  one the suite created is removed only with `removeCreated: true`.
+
+#### `test/vitest` — config preset *(subpath)*
+
+```ts
+// vitest.config.ts
+import { defineFleetConfig } from '@chrischall/mcp-utils/test/vitest';
+export default defineFleetConfig({ setupFiles: ['tests/_setup.ts'], coverage100: true });
+```
+
+Always excludes `**/.claude/**` (agent worktrees), `node_modules` and `dist`
+on top of vitest's defaults; `coverage100` sets v8 100% thresholds over
+`src/**/*.ts` minus `src/index.ts`. Its own subpath so a config file never
+loads the MCP SDKs.
+
+## Presets and CLIs
+
+The 2026-12 centralization moved the per-repo build config into this package.
+Migration recipes for consumers: [`docs/CENTRALIZATION-2026-12.md`](docs/CENTRALIZATION-2026-12.md).
+
+### tsconfig presets
+
+```jsonc
+// tsconfig.json — the build (src → dist)
+{ "extends": "@chrischall/mcp-utils/tsconfig/base.json" }
+// tsconfig.test.json — typecheck src, tests/, test/, scripts/ and *.config.ts; no emit
+{ "extends": "@chrischall/mcp-utils/tsconfig/test.json" }
+```
+
+`"typecheck": "tsc -p tsconfig.test.json"`. The presets use `${configDir}`
+(TypeScript 5.5+), so `src`, `dist` and the include resolve against the
+consuming repo. `base.json` is the fleet's dominant variant: ES2022, NodeNext,
+`strict`, `esModuleInterop`, `skipLibCheck`, `types: ["node"]`. Add options in
+your own file after `extends` (e.g. `noUncheckedIndexedAccess`).
+
+### `mcp-utils-bundle`
+
+`"bundle": "mcp-utils-bundle"` builds `src/index.ts` into `dist/bundle.js` the
+way the fleet's esbuild one-liner did: ESM for Node, `zod/v4` aliased to its
+CommonJS build (resolved through Node), the `createRequire` banner, and
+`dotenv` left external so the `.mcpb` never loads `.env`. esbuild comes from
+your project (devDependency). Flags:
+
+| flag | effect |
+| --- | --- |
+| `--entry <file>` / `--outfile <file>` | default `src/index.ts` / `dist/bundle.js` |
+| `--external <pkg>` | another external (repeatable) |
+| `--define KEY=VALUE` | an esbuild define (repeatable) |
+| `--ws-no-native` | define `WS_NO_BUFFER_UTIL` / `WS_NO_UTF_8_VALIDATE` |
+| `--dirname-shim` | also define `__filename` / `__dirname` |
+| `--footer <js>` | a JS footer |
+| `--no-zod-alias` / `--no-banner` / `--no-external-dotenv` | the opt-outs — write down why |
+
+A repo that needs plugins keeps a `scripts/bundle.mjs` that spreads
+`fleetBundleOptions({ … })` from `@chrischall/mcp-utils/bundle`.
+
+### `mcp-utils-skill-sections`
+
+Keeps marker-delimited sections of `skills/*/SKILL.md` generated:
+
+```markdown
+<!-- fleet:setup -->
+<!-- /fleet:setup -->
+```
+
+`npx mcp-utils-skill-sections --write` fills them; `--check` fails (exit 1)
+when one is stale; `--print <section>` prints one with its markers. Sections:
+`setup` (hosted connector from `mint.yaml`'s `slug`, `.mcpb`, `.mcp.json`
+npx snippet, env table from `manifest.json`, ContextMint Bridge install and
+8-digit pairing when the repo depends on `@fetchproxy/server`), `confirm` and
+`untrusted` (from `CONFIRM_FLOW_SENTENCE` / `CONFIRM_INJECTION_RULE` /
+`UNTRUSTED_CONTENT_NOTE`, so docs match the code), and `context-groups`
+(from the `_meta.mint` hints the built `dist/bundle.js` serves, or
+`--tools <file.json>`). Keep service-specific prose outside the markers.
 
 ## Shared CI actions
 
