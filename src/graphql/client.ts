@@ -34,7 +34,7 @@
  */
 
 import { responseHeader } from '../internal/headers.js';
-import { withAmbientCancellation } from '../cancel/index.js';
+import { cancellableSleep, withAmbientCancellation } from '../cancel/index.js';
 import { McpToolError, messageOf, truncateErrorMessage } from '../errors/index.js';
 import type { McpToolErrorKind } from '../errors/index.js';
 import {
@@ -51,7 +51,6 @@ import {
 } from '../http/index.js';
 import { readBytesCapped } from '../http/body-limit.js';
 import { retryAfterToMs } from '../internal/retry-after.js';
-import { cancellableSleep } from '../internal/sleep.js';
 import { isReadOnlyGraphqlDocument } from './operation-kind.js';
 
 /** One entry of a GraphQL response's `errors[]`. */

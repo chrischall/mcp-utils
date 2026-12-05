@@ -207,3 +207,51 @@ export async function reportProgress(progress: number, total?: number, message?:
 export function callerWantsProgress(): boolean {
   return storage.getStore()?.request?._meta?.progressToken !== undefined;
 }
+
+/** The signal's reason, as `fetch` rejects with it (a DOMException `AbortError` by default). */
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('This operation was aborted', 'AbortError');
+}
+
+/**
+ * Wait `ms` (through `sleep` when one is injected, else a timer), rejecting
+ * with the abort reason as soon as the ambient call signal fires. The timer
+ * is released on abort; an injected sleep is raced.
+ *
+ * Use it for any wait inside a tool call — a retry backoff, a poll interval —
+ * so a cancelled call stops waiting instead of sleeping its full length before
+ * the next request notices (fleet-audit#1443). Outside a tool call (no ambient
+ * signal) it is a plain sleep. The http and graphql clients already use it
+ * between retries.
+ *
+ * @example
+ * for (let attempt = 0; attempt < 5; attempt++) {
+ *   if (await ready()) break;
+ *   await cancellableSleep(2_000);
+ * }
+ */
+export function cancellableSleep(ms: number, sleep?: (ms: number) => Promise<void>): Promise<void> {
+  const signal = currentCallSignal();
+  if (signal?.aborted) return Promise.reject(abortReason(signal));
+  if (!signal) return sleep ? sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      reject(abortReason(signal));
+    };
+    const done = (): void => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (sleep) {
+      sleep(ms).then(done, (err: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      });
+    } else {
+      timer = setTimeout(done, ms);
+    }
+  });
+}

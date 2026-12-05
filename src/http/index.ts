@@ -27,7 +27,7 @@
  */
 
 import { responseHeader } from '../internal/headers.js';
-import { currentCallSignal, withAmbientCancellation } from '../cancel/index.js';
+import { cancellableSleep, currentCallSignal, withAmbientCancellation } from '../cancel/index.js';
 import { McpToolError, UpstreamFormatError, messageOf, truncateErrorMessage } from '../errors/index.js';
 import type { ExpectedJsonShape, McpToolErrorKind, UpstreamBodyKind } from '../errors/index.js';
 import { isCloudflareChallenge } from '../scrape/index.js';
@@ -38,13 +38,21 @@ export * from './net-atoms.js';
 export * from './fetch-bounded.js';
 export * from './url-safety.js';
 export * from './transport-failure.js';
+/**
+ * Every `Set-Cookie` value on a response's headers, preferring the spec'd
+ * `Headers.getSetCookie()` (which keeps each cookie separate) and falling
+ * back to the single `set-cookie` header; `[]` when there are no usable
+ * headers (a hand-rolled test double). Use it instead of
+ * `headers.get('set-cookie')`, which comma-joins cookies whose `Expires`
+ * attribute itself contains a comma.
+ */
+export { setCookiesOf } from '../internal/headers.js';
 
 import { readBytesCapped, ResponseTooLargeError } from './body-limit.js';
 import { parseRetryAfterMs } from './net-atoms.js';
 import { RedirectRefusedError, findPathHazard } from './url-safety.js';
 import { isPublicAddress } from '../netguard/address.js';
 import { retryAfterToMs } from '../internal/retry-after.js';
-import { cancellableSleep } from '../internal/sleep.js';
 
 // ---------------------------------------------------------------------------
 // createApiClient
