@@ -1,6 +1,6 @@
 # @chrischall/mcp-utils
 
-Shared scaffolding for the **chrischall MCP fleet** — the generic MCP glue hoisted out of ~50 sibling `*-mcp` servers (under `~/git/*-mcp`) so none of them reimplements server bootstrap, tool-result formatting, errors, env/config hardening, a bearer API-client kit, zod atoms, session management, the fetchproxy transport adapter, auth resolver skeletons, the test harness, or HTML helpers. This is a **library**, not an MCP server — it has no `bin`, registers no tools of its own, and is consumed via npm by the fleet.
+Shared scaffolding for the **chrischall MCP fleet** — the generic MCP glue hoisted out of ~80 sibling `*-mcp` servers (under `~/git/*-mcp`) so none of them reimplements server bootstrap, tool-result formatting, errors, env/config hardening, a bearer API-client kit, zod atoms, session management, the fetchproxy transport adapter, auth resolver skeletons, the test harness, or HTML helpers. This is a **library**, not an MCP server — it registers no tools of its own and is consumed via npm by the fleet. It also ships two devtime CLIs (`package.json#bin`, sources in `src/bin/`): `mcp-utils-bundle` (the fleet esbuild bundle, `src/bundle/`) and `mcp-utils-skill-sections` (generated `skills/*/SKILL.md` sections, `src/skill-sections/`), plus tsconfig presets in `tsconfig/` (published; `src/presets/tsconfig.test.ts` builds a throwaway consumer against them). Consumer migration recipes: `docs/CENTRALIZATION-2026-12.md`.
 
 ## Commands
 
@@ -36,8 +36,9 @@ The package exports a light **core barrel** plus heavier **subpath entries** so 
 | `@chrischall/mcp-utils/html` | `html` | HTML scraping helpers; needs optional peer `node-html-parser` |
 | `@chrischall/mcp-utils/mint` | `mint` | `_meta.mint` context-group hints (mcp-host's vocabulary, `mintMeta`, `withMintMeta`, `validateMintHint`); zero-dep, also in the core barrel |
 | `@chrischall/mcp-utils/scrape` | `scrape` | convenience alias; `scrape` is zero-dep and also in the core barrel |
-| `@chrischall/mcp-utils/test` | `test` | in-memory vitest harness + the fleet contract-test kit (`boot.ts`, `contract.ts`, `packaging.ts`, `confirm.ts`, `isolate.ts`); devtime-only, never imported by runtime code. `boot.test.ts` spawns the dependency-free `src/test/boot-fixture.mjs` |
+| `@chrischall/mcp-utils/test` | `test` | in-memory vitest harness + the fleet contract-test kit (`boot.ts`, `contract.ts`, `packaging.ts`, `confirm.ts`, `isolate.ts`); devtime-only, never imported by runtime code. `stdio.ts` holds the vitest-free `stdioHandshake` (re-exported by `boot.ts`) so the skill-sections CLI can boot a bundle without loading vitest. `boot.test.ts` spawns the dependency-free `src/test/boot-fixture.mjs` |
 | `@chrischall/mcp-utils/test/vitest` | `test/vitest.ts` | `defineFleetConfig` vitest config preset; imports only `vitest/config` so a config file never loads the SDKs |
+| `@chrischall/mcp-utils/bundle` | `bundle` | `fleetBundleOptions` / `parseBundleArgs` / `runBundle` behind the `mcp-utils-bundle` bin; zero deps — esbuild (optional peer) is resolved from the CONSUMER's project at run time |
 
 `scrape` is the one module reachable **both** ways: it's zero-dep so it stays in the core barrel (root import), and it *also* has a `/scrape` subpath for parity with `/html` — a convenience, not a load-bearing split. (The `/session`, `/fetchproxy`, `/html`, `/test` subpaths ARE load-bearing — they isolate optional peer deps.)
 

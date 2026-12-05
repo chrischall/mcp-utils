@@ -48,6 +48,8 @@ import light:
 | `@chrischall/mcp-utils/scrape` | convenience alias for the zero-dep `scrape` module (also in the core barrel) |
 | `@chrischall/mcp-utils/test` | in-memory test harness for tool registration, plus the fleet contract-test kit (stdio boot, annotation / mint / packaging checks, confirm helpers, home-leak guard) |
 | `@chrischall/mcp-utils/test/vitest` | `defineFleetConfig` — the fleet `vitest.config.ts` preset |
+| `@chrischall/mcp-utils/bundle` | `fleetBundleOptions` / `runBundle` — the fleet esbuild bundle (also the `mcp-utils-bundle` CLI) |
+| `@chrischall/mcp-utils/tsconfig/base.json`, `…/tsconfig/test.json` | tsconfig presets to `extends` (build; typecheck src + tests) |
 
 See **[`docs/CLIENT-BEHAVIOUR.md`](docs/CLIENT-BEHAVIOUR.md)** for what MCP
 clients measurably support and *honour* — including why an unannotated tool
@@ -3329,6 +3331,66 @@ Always excludes `**/.claude/**` (agent worktrees), `node_modules` and `dist`
 on top of vitest's defaults; `coverage100` sets v8 100% thresholds over
 `src/**/*.ts` minus `src/index.ts`. Its own subpath so a config file never
 loads the MCP SDKs.
+
+## Presets and CLIs
+
+The 2026-12 centralization moved the per-repo build config into this package.
+Migration recipes for consumers: [`docs/CENTRALIZATION-2026-12.md`](docs/CENTRALIZATION-2026-12.md).
+
+### tsconfig presets
+
+```jsonc
+// tsconfig.json — the build (src → dist)
+{ "extends": "@chrischall/mcp-utils/tsconfig/base.json" }
+// tsconfig.test.json — typecheck src, tests/, test/, scripts/ and *.config.ts; no emit
+{ "extends": "@chrischall/mcp-utils/tsconfig/test.json" }
+```
+
+`"typecheck": "tsc -p tsconfig.test.json"`. The presets use `${configDir}`
+(TypeScript 5.5+), so `src`, `dist` and the include resolve against the
+consuming repo. `base.json` is the fleet's dominant variant: ES2022, NodeNext,
+`strict`, `esModuleInterop`, `skipLibCheck`, `types: ["node"]`. Add options in
+your own file after `extends` (e.g. `noUncheckedIndexedAccess`).
+
+### `mcp-utils-bundle`
+
+`"bundle": "mcp-utils-bundle"` builds `src/index.ts` into `dist/bundle.js` the
+way the fleet's esbuild one-liner did: ESM for Node, `zod/v4` aliased to its
+CommonJS build (resolved through Node), the `createRequire` banner, and
+`dotenv` left external so the `.mcpb` never loads `.env`. esbuild comes from
+your project (devDependency). Flags:
+
+| flag | effect |
+| --- | --- |
+| `--entry <file>` / `--outfile <file>` | default `src/index.ts` / `dist/bundle.js` |
+| `--external <pkg>` | another external (repeatable) |
+| `--define KEY=VALUE` | an esbuild define (repeatable) |
+| `--ws-no-native` | define `WS_NO_BUFFER_UTIL` / `WS_NO_UTF_8_VALIDATE` |
+| `--dirname-shim` | also define `__filename` / `__dirname` |
+| `--footer <js>` | a JS footer |
+| `--no-zod-alias` / `--no-banner` / `--no-external-dotenv` | the opt-outs — write down why |
+
+A repo that needs plugins keeps a `scripts/bundle.mjs` that spreads
+`fleetBundleOptions({ … })` from `@chrischall/mcp-utils/bundle`.
+
+### `mcp-utils-skill-sections`
+
+Keeps marker-delimited sections of `skills/*/SKILL.md` generated:
+
+```markdown
+<!-- fleet:setup -->
+<!-- /fleet:setup -->
+```
+
+`npx mcp-utils-skill-sections --write` fills them; `--check` fails (exit 1)
+when one is stale; `--print <section>` prints one with its markers. Sections:
+`setup` (hosted connector from `mint.yaml`'s `slug`, `.mcpb`, `.mcp.json`
+npx snippet, env table from `manifest.json`, ContextMint Bridge install and
+8-digit pairing when the repo depends on `@fetchproxy/server`), `confirm` and
+`untrusted` (from `CONFIRM_FLOW_SENTENCE` / `CONFIRM_INJECTION_RULE` /
+`UNTRUSTED_CONTENT_NOTE`, so docs match the code), and `context-groups`
+(from the `_meta.mint` hints the built `dist/bundle.js` serves, or
+`--tools <file.json>`). Keep service-specific prose outside the markers.
 
 ## Shared CI actions
 
