@@ -46,7 +46,8 @@ import light:
 | `@chrischall/mcp-utils/rich` | message bodies: tolerant HTML parse → sanitised HTML / plain text / Markdown / links (hidden content dropped), and Markdown → safe HTML for sending (no dependencies) |
 | `@chrischall/mcp-utils/mint` | `_meta.mint` context-group hints for mcp-host: the domain/intent vocabulary, a per-domain `mintMeta` builder, `withMintMeta`, and `validateMintHint` (zero-dep; also in the core barrel) |
 | `@chrischall/mcp-utils/scrape` | convenience alias for the zero-dep `scrape` module (also in the core barrel) |
-| `@chrischall/mcp-utils/test` | in-memory test harness for tool registration |
+| `@chrischall/mcp-utils/test` | in-memory test harness for tool registration, plus the fleet contract-test kit (stdio boot, annotation / mint / packaging checks, confirm helpers, home-leak guard) |
+| `@chrischall/mcp-utils/test/vitest` | `defineFleetConfig` — the fleet `vitest.config.ts` preset |
 
 See **[`docs/CLIENT-BEHAVIOUR.md`](docs/CLIENT-BEHAVIOUR.md)** for what MCP
 clients measurably support and *honour* — including why an unannotated tool
@@ -3157,6 +3158,103 @@ form or URL elicitation requests, so tests can drive stateless
 
 Also includes `versionSyncTest`, `mockFetchproxyBootstrap`, `setupClientMocks`,
 and `makeBootstrapResult`.
+
+#### Fleet contract-test kit
+
+The structural tests every fleet repo used to copy. Each check returns a
+problem list (`[]` = clean), like `versionSyncTest`, so one `toEqual([])` names
+every offender.
+
+```ts
+import {
+  defineServerBootSuite, listBundleTools, annotationProblems, expectMintHintContract,
+  checkPackaging, checkManifestRoster, checkReleaseFiles,
+} from '@chrischall/mcp-utils/test';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+// tests/server-boot.test.ts — bin with node_modules, bundle without them.
+defineServerBootSuite({ root: ROOT, minTools: 10, mustInclude: ['demo_healthcheck'], blankEnv: ['DEMO_API_KEY'] });
+
+// tests/tool-contract.test.ts — read off the WIRE, healthcheck included.
+let tools: ListedTool[] = [];
+beforeAll(async () => { tools = await listBundleTools({ root: ROOT, env: { DEMO_WS_PORT: '37198' } }); }, 120_000);
+it('annotations', () => expect(annotationProblems(tools)).toEqual([]));
+it('mint hints', () => expectMintHintContract(tools, { prefix: 'demo', domain: 'food' }));
+it('manifest roster', () => expect(checkManifestRoster({ root: ROOT, registered: tools, readme: true, prefix: 'demo' })).toEqual([]));
+it('packaging', () => expect(checkPackaging({ root: ROOT })).toEqual([]));
+it('release files', () => expect(checkReleaseFiles({ root: ROOT, versionFiles: ['src/version.ts'] })).toEqual([]));
+```
+
+- **Boot** — `stdioHandshake(entry, opts)` spawns with `process.execPath`,
+  sends `initialize` (2025-11-25 by default) → `notifications/initialized` →
+  `tools/list` (following `nextCursor`), and resolves `{ tools, names,
+  instructions, serverInfo, protocolVersion, stderr }`; it rejects with the
+  server's stderr on an early exit, an RPC error or the deadline.
+  `ensureBuilt(root)` runs `npm run build` only when an artifact is missing.
+  `listBundleTools` = build-if-needed + handshake on `dist/bundle.js`.
+  `defineServerBootSuite` registers the bin + bundle-in-a-temp-dir pair
+  (`build: 'build-if-missing' | 'skip-if-missing' | { command }`).
+- **Annotations** — `annotationViolations(tools, { requireOpenWorld, exempt })`
+  returns the offenders per rule: explicit boolean `readOnlyHint` and
+  `openWorldHint`; a boolean `destructiveHint` on every tool whose
+  `readOnlyHint !== true`; no destructive read; no `idempotentHint: false`
+  read; no non-boolean hint. The fleet copies split between
+  `readOnlyHint === false` and `!== true` for the write rule — they differ when
+  the hint is missing, which the spec reads as a (destructive) write, so the
+  stricter `!== true` is the rule. `annotationProblems` flattens it to lines.
+- **Mint hints** — `mintHintReport(tools, { prefix, domain, exempt,
+  healthcheck, requireOnEvery })` runs `validateMintHint` per tool (with its
+  input properties and read-only flag) plus: one domain per server, no
+  `<prefix>_` aliases, at most one canonical tool per read intent, a hint on
+  every tool but the healthcheck. Returns `{ problems, byIntent, canonical,
+  missing }`; `expectMintHintContract` asserts it clean.
+  `listRegisteredTools(register | register[])` is the in-process source of the
+  same full `tools/list` (annotations, `inputSchema`, `_meta`).
+- **Packaging** — `checkPackaging({ root, requireFiles, minServerSchema, minNode })`:
+  `repository.url`, public scoped access, `files`, one bin; plugin.json
+  `mcpServers` (never `mcp`) pointing at a real file; `.mcp.json` launching
+  `npx -y <pkg>`; server.json description ≤ 100, identifier, registry
+  `$schema` not older than 2025-12-11; and `checkManifestSchema` —
+  `$schema` present, `manifest_version` `0.3` (flags `0.2`), no legacy
+  `dxt_version`, only mcpb keys (`MCPB_MANIFEST_KEYS`), and a
+  `compatibility.runtimes.node` `>=` floor at Node 22 or above.
+  `checkManifestRoster` compares `manifest.json#tools` (and optionally the
+  README) with the served tools, both directions. `checkReleaseFiles` checks
+  every version-bearing JSON file equals `package.json` and is registered in
+  release-please `extra-files`, plus `package-name` and `initial-version: 0.1.0`.
+- **Confirm flows** — `confirmPreview(h, tool, args)` asserts phase 1
+  (`confirmation-required` + token) and returns it; `callConfirmed` runs both
+  phases (following a `confirmTool` when phase 1 names one). `ELICIT_ACCEPT` /
+  `ELICIT_DECLINE` are `createTestHarness` options for the prompt rail.
+  `restoreEnvAfterEach(keys | RegExp)` (default `CONFIRM_ENV_KEYS`), `textOf`,
+  and `fakeJwt(claims, { alg, header, signature })` for decode-only code.
+- **Hermetic home** — in a `setupFiles` entry:
+
+  ```ts
+  const state = isolateStateDir({
+    prefix: 'demo-test-',
+    env: { DEMO_TOKEN_CACHE: 'false', DEMO_TOKEN_FILE: (dir) => join(dir, 'token.json') },
+  });
+  installHomeLeakGuard({ stateDirs: ['.demo-mcp'], home: state.realHome });
+  ```
+
+  The guard samples `~/.demo-mcp` before the suite and fails it in `afterAll`
+  if a test created or wrote through it. A pre-existing dir is never deleted;
+  one the suite created is removed only with `removeCreated: true`.
+
+#### `test/vitest` — config preset *(subpath)*
+
+```ts
+// vitest.config.ts
+import { defineFleetConfig } from '@chrischall/mcp-utils/test/vitest';
+export default defineFleetConfig({ setupFiles: ['tests/_setup.ts'], coverage100: true });
+```
+
+Always excludes `**/.claude/**` (agent worktrees), `node_modules` and `dist`
+on top of vitest's defaults; `coverage100` sets v8 100% thresholds over
+`src/**/*.ts` minus `src/index.ts`. Its own subpath so a config file never
+loads the MCP SDKs.
 
 ## Shared CI actions
 

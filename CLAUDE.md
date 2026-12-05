@@ -36,7 +36,8 @@ The package exports a light **core barrel** plus heavier **subpath entries** so 
 | `@chrischall/mcp-utils/html` | `html` | HTML scraping helpers; needs optional peer `node-html-parser` |
 | `@chrischall/mcp-utils/mint` | `mint` | `_meta.mint` context-group hints (mcp-host's vocabulary, `mintMeta`, `withMintMeta`, `validateMintHint`); zero-dep, also in the core barrel |
 | `@chrischall/mcp-utils/scrape` | `scrape` | convenience alias; `scrape` is zero-dep and also in the core barrel |
-| `@chrischall/mcp-utils/test` | `test` | in-memory vitest harness; devtime-only, never imported by runtime code |
+| `@chrischall/mcp-utils/test` | `test` | in-memory vitest harness + the fleet contract-test kit (`boot.ts`, `contract.ts`, `packaging.ts`, `confirm.ts`, `isolate.ts`); devtime-only, never imported by runtime code. `boot.test.ts` spawns the dependency-free `src/test/boot-fixture.mjs` |
+| `@chrischall/mcp-utils/test/vitest` | `test/vitest.ts` | `defineFleetConfig` vitest config preset; imports only `vitest/config` so a config file never loads the SDKs |
 
 `scrape` is the one module reachable **both** ways: it's zero-dep so it stays in the core barrel (root import), and it *also* has a `/scrape` subpath for parity with `/html` — a convenience, not a load-bearing split. (The `/session`, `/fetchproxy`, `/html`, `/test` subpaths ARE load-bearing — they isolate optional peer deps.)
 
