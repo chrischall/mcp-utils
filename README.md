@@ -667,6 +667,36 @@ was written with knowledge of the API and may keep an image on purpose
 (viator's `compactProduct` keeps `coverImageUrl`). `full` returns the data
 untouched (the projector never runs); `raw` stays indented, as `viewResult`.
 
+**The `brief` rung — `briefLine` / `briefDate` / `briefResult` / `briefViewParam`.**
+mcp-host's context-groups contract, which ~55 repos hand-rolled: one line per
+item, `title — <YYYY-MM-DD | no date> — <status>`, at most `BRIEF_MAX` (120)
+characters, cut title first (down to `BRIEF_TITLE_FLOOR`, 24) then status, each
+cut ending in `…`; a title starting `-- `, a bare `--`, or `\` gets one leading
+`\`. Notes start `-- ` (`BRIEF_NONE`, `-- N of M shown`, `BRIEF_MORE`,
+`-- error: …`), and the answer is the untrusted envelope with `data: string[]`.
+`briefDate` reads an instant in the USER's zone (`MCP_USER_TZ`), never UTC by
+accident, and keeps the date a zone-less ISO string names.
+
+```ts
+import { briefDate, briefLine, createViewKit } from '@chrischall/mcp-utils';
+
+const kit = createViewKit(['compact', 'full'], {
+  brief: { whoWrote: 'Event names are written by the organizers.' }, // opt-in; omitted = unchanged
+});
+// inputSchema: { view: kit.viewArg('Items are your sign-ups.') }   // compact | full | brief
+if (kit.isBrief(args.view)) {
+  return kit.briefResult(
+    rows.map((r) => briefLine({ title: r.name, date: briefDate(r.start), status: r.status })),
+    { total, errors },
+  );
+}
+return kit.viewResponse(args.view, rows);
+```
+
+Unbound: `briefViewParam(rungs, note?)` (rungs may be just `['full']`),
+`briefResult(lines, { whoWrote?, header?, total?, shown?, more?, errors? })`,
+`briefNotes`, `briefNote`, `briefFlat`, `escapeBriefTitle`, `isBriefView`.
+
 ### `errors` — helpful errors
 
 `McpToolError` and its subclasses (`SessionNotAuthenticatedError`,
