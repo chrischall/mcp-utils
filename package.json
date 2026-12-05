@@ -24,6 +24,10 @@
       "import": "./dist/test/index.js",
       "types": "./dist/test/index.d.ts"
     },
+    "./test/vitest": {
+      "import": "./dist/test/vitest.js",
+      "types": "./dist/test/vitest.d.ts"
+    },
     "./fetchproxy": {
       "import": "./dist/fetchproxy/index.js",
       "types": "./dist/fetchproxy/index.d.ts"
