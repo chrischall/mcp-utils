@@ -25,14 +25,18 @@
  *   Claude Desktop `.mcpb`, `.mcp.json` npx snippet with the required env, the
  *   env table from `manifest.json`'s `user_config`, and — for a
  *   `@fetchproxy/server` repo — the ContextMint Bridge install and 8-digit
- *   pairing.
+ *   pairing. A repo that fetches directly and only falls back to the bridge
+ *   when the site walls it (no login) sets
+ *   `package.json#mcpUtils.skillSections.bridge: "fallback"`, so the text does
+ *   not tell users to sign in or claim every call rides their tab.
  * - `confirm` — the confirm-write flow, built from `CONFIRM_FLOW_SENTENCE` and
  *   `CONFIRM_INJECTION_RULE`, the strings the gate itself puts in tool
  *   descriptions, so docs and code cannot disagree.
  * - `untrusted` — `UNTRUSTED_CONTENT_NOTE`, likewise.
  * - `context-groups` — generated from the `_meta.mint` hints on the served
  *   `tools/list` (read off the built bundle, or a `--tools` JSON file):
- *   membership, the canonical read per intent, the intents nothing answers.
+ *   membership, the canonical read per intent, the intents with only
+ *   non-canonical tools ("no canonical read"), and the intents nothing answers.
  *   Service-specific nuance belongs in prose AFTER the closing marker.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -54,6 +58,15 @@ export interface SkillEnvVar {
   description?: string;
 }
 
+/**
+ * How a bridged repo uses the ContextMint Bridge: `signed-in` (the default —
+ * every call rides the user's signed-in tab) or `fallback` (direct fetch
+ * first; the bridge only when the site walls it, and no login is needed).
+ */
+export type SkillBridgeMode = 'signed-in' | 'fallback';
+
+const BRIDGE_MODES: readonly SkillBridgeMode[] = ['signed-in', 'fallback'];
+
 /** The repo facts the sections are templated from. */
 export interface SkillContext {
   /** `package.json#name` — what `npx -y` runs. */
@@ -68,6 +81,8 @@ export interface SkillContext {
   slug?: string;
   /** Depends on `@fetchproxy/server` (browser-bridged). */
   bridge: boolean;
+  /** How the bridge is used, from `package.json#mcpUtils.skillSections.bridge`; absent means `signed-in`. */
+  bridgeMode?: SkillBridgeMode;
   /** Env vars wired to `user_config` in `manifest.json`. */
   env: SkillEnvVar[];
   /** The served tools, for `context-groups`. */
@@ -132,17 +147,32 @@ function code(s: string): string {
   return `\`${s}\``;
 }
 
+/**
+ * The bridge install line. The Chrome Web Store and App Store listings are not
+ * public yet (the same fact `@fetchproxy/cli`'s SETUP.md states), so the
+ * releases page is the install path until they are.
+ */
+const BRIDGE_INSTALL =
+  '- **Install:** the Chrome Web Store and App Store listings (both as ContextMint Bridge) are not public yet.'
+  + ' Until they are, install a build from'
+  + ' [nullnet-app/contextmint-bridge releases](https://github.com/nullnet-app/contextmint-bridge/releases):'
+  + ' for Chrome, verify the zip with `shasum -a 256 -c contextmint-bridge-chrome-<version>.zip.sha256` and load it'
+  + ' unpacked (`chrome://extensions` → Developer mode → Load unpacked); for Safari, follow the bridge repo\'s README.';
+
 function renderSetup(ctx: SkillContext): string {
   const out: string[] = ['## Setup', ''];
+  const fallback = ctx.bridgeMode === 'fallback';
   if (ctx.slug) {
     out.push(
       '### Hosted (claude.ai connector)',
       '',
       `Add ${code(`https://mcp.nullnet.app/c/<account>/${ctx.slug}/mcp`)} as a custom connector in claude.ai`
         + ' (Settings → Connectors), with your mcp-host account name for `<account>`. Nothing runs on your machine'
-        + (ctx.bridge
-          ? `, but your browser does: the hosted server reaches ${ctx.displayName} through your signed-in tab, so the ContextMint Bridge steps below still apply.`
-          : '.'),
+        + (!ctx.bridge
+          ? '.'
+          : fallback
+            ? `, but your browser may be needed: when ${ctx.displayName} walls the hosted server's direct requests, it falls back to a ${ctx.displayName} tab in your browser, so the ContextMint Bridge steps below still apply.`
+            : `, but your browser does: the hosted server reaches ${ctx.displayName} through your signed-in tab, so the ContextMint Bridge steps below still apply.`),
       '',
     );
   }
@@ -180,14 +210,17 @@ function renderSetup(ctx: SkillContext): string {
     out.push(
       '### Browser bridge (ContextMint Bridge)',
       '',
-      `${ctx.displayName} is reached through your own signed-in browser tab, so it needs the **ContextMint Bridge`
-        + '** extension (the renamed fetchproxy extension, same maintainer):',
+      fallback
+        ? `${ctx.displayName} is fetched directly first. Only when the site walls that request (a bot challenge) does`
+          + ` the call go through a ${ctx.displayName} tab in your own browser, which needs the **ContextMint Bridge**`
+          + ' extension (the renamed fetchproxy extension, same maintainer). No sign-in is needed.'
+        : `${ctx.displayName} is reached through your own signed-in browser tab, so it needs the **ContextMint Bridge`
+          + '** extension (the renamed fetchproxy extension, same maintainer):',
       '',
-      '- **Install:** from the Chrome Web Store or, for Safari, the App Store (both list it as ContextMint Bridge);'
-        + ' or load the Chrome zip from [nullnet-app/contextmint-bridge releases](https://github.com/nullnet-app/contextmint-bridge/releases)'
-        + ' unpacked (`chrome://extensions` → Developer mode → Load unpacked), verifying it first with'
-        + ' `shasum -a 256 -c contextmint-bridge-chrome-<version>.zip.sha256`.',
-      `- **Sign in** to ${ctx.displayName} in that browser and leave a tab open.`,
+      BRIDGE_INSTALL,
+      fallback
+        ? `- **Open** a ${ctx.displayName} tab in that browser when the bridge is needed; a normal page view is enough.`
+        : `- **Sign in** to ${ctx.displayName} in that browser and leave a tab open.`,
       '- **Pair once:** the first call prints an 8-digit pair code (`NNNN-NNNN`); check it matches the extension popup'
         + ' and approve. The approval persists.',
       '- **Two browsers with the extension?** The other one prints a fresh pair code on every call while the call'
@@ -260,9 +293,15 @@ function renderContextGroups(ctx: SkillContext): string {
   for (const c of canonical) {
     out.push(`- **Canonical read:** ${code(c.name)} answers **${INTENT_LABEL[c.intent]}**${domains.length > 1 ? ` for **${c.domain}**` : ''}.`);
   }
-  const missing = MINT_READ_INTENTS.filter((i) => !canonical.some((c) => c.intent === i));
+  const uncovered = MINT_READ_INTENTS.filter((i) => !canonical.some((c) => c.intent === i));
+  const servedLoosely = uncovered.filter((i) => hinted.some((h) => h.intent === i));
+  const missing = uncovered.filter((i) => !servedLoosely.includes(i));
+  const labels = (is: readonly MintIntent[]) => is.map((i) => `**${INTENT_LABEL[i]}**`).join(' or ');
+  if (servedLoosely.length) {
+    out.push(`- No canonical read for ${labels(servedLoosely)}: the tools listed under it below answer it, but none is the group's default.`);
+  }
   if (missing.length) {
-    out.push(`- Nothing here answers ${missing.map((i) => `**${INTENT_LABEL[i]}**`).join(' or ')}.`);
+    out.push(`- Nothing here answers ${labels(missing)}.`);
   }
   const others = new Map<MintIntent, string[]>();
   for (const h of hinted.filter((x) => !x.canonical)) others.set(h.intent, [...(others.get(h.intent) ?? []), code(h.name)]);
@@ -270,7 +309,13 @@ function renderContextGroups(ctx: SkillContext): string {
     out.push('- Every other hinted tool, by intent:');
     for (const [intent, names] of others) out.push(`  - **${INTENT_LABEL[intent]}:** ${names.join(', ')}`);
   }
-  if (ctx.bridge) {
+  if (ctx.bridge && ctx.bridgeMode === 'fallback') {
+    out.push(
+      `- **Browser bridge as a fallback:** calls go direct; only when ${ctx.displayName} walls them do they ride a`
+        + ' browser tab through the ContextMint Bridge, and then a closed browser (or an unconnected extension) makes'
+        + ` the group answer that ${ctx.displayName} needs your browser open, rather than an empty list.`,
+    );
+  } else if (ctx.bridge) {
     out.push(
       '- **Browser-bridged:** every call rides your signed-in tab through the ContextMint Bridge, so when the browser'
         + ` is closed (or the extension is not connected) the group answers that ${ctx.displayName} needs your browser`
@@ -350,6 +395,10 @@ export function loadSkillContext(root: string): SkillContext {
     ?? serverKey;
   const repoUrl = githubUrl(pkg.repository);
   const slug = yamlScalar(mintText, 'slug');
+  const rawMode = ((pkg.mcpUtils as { skillSections?: { bridge?: unknown } } | undefined)?.skillSections)?.bridge;
+  if (rawMode !== undefined && !BRIDGE_MODES.includes(rawMode as SkillBridgeMode)) {
+    throw new Error(`package.json mcpUtils.skillSections.bridge is ${JSON.stringify(rawMode)}; expected one of ${BRIDGE_MODES.join(', ')}`);
+  }
   return {
     packageName: pkg.name,
     displayName,
@@ -357,6 +406,7 @@ export function loadSkillContext(root: string): SkillContext {
     ...(repoUrl ? { repoUrl } : {}),
     ...(slug ? { slug } : {}),
     bridge: '@fetchproxy/server' in deps,
+    ...(rawMode !== undefined ? { bridgeMode: rawMode as SkillBridgeMode } : {}),
     env,
   };
 }
