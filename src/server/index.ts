@@ -270,6 +270,20 @@ function declaredCapabilitiesFrom(server: McpServer): CallerCapabilities | undef
  * Exported so `createTestHarness` can apply the same wrapper: a harness that
  * built a bare `McpServer` would show tests a different error surface than
  * production, which is the one thing a harness must never do.
+ *
+ * Why this still patches `registerTool` now that SDK 2.5.0 has request
+ * middleware (`server.server.use('tools/call', …)`): checked against 2.5.0,
+ * middleware can take over the cancellation and caller-capabilities context,
+ * but not the other three jobs. `McpServer`'s `tools/call` handler catches a
+ * handler's throw and replaces it with `createToolError(error.message)` BEFORE
+ * middleware sees anything, so the `McpToolError` and its `hint` are gone
+ * (modelcontextprotocol/typescript-sdk#3304). Middleware also sees the raw
+ * `arguments`, before the input schema's transforms and defaults, while
+ * `withToolCall` keeps the parsed ones for the confirm replay. And there is no
+ * public way to reach a registered tool's handler, which
+ * `rememberToolHandler` exists for. Moving half the jobs would leave two
+ * mechanisms instead of one, so this stays the single seam until the SDK
+ * passes the original error on.
  */
 export function surfaceToolHints(server: McpServer): void {
   const register = server.registerTool.bind(server) as (
