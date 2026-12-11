@@ -42,6 +42,9 @@ export const DEFAULT_ERROR_MESSAGE_MAX = 500;
  *  - `'transport'` — the far side could not be reached at all;
  *  - `'too_large'` — the far side answered, but with a body larger than the
  *    caller's byte cap (`ResponseTooLargeError`);
+ *  - `'not_sent'` — a write refused before its request left, so nothing
+ *    changed and it is safe to try again (`WriteCancelledError`; mcp-utils#468);
+ *    unlike `'unknown'`, never "it may have gone through";
  *  - `'unknown'` — none of the above is known.
  *
  * Fleet audit 2026-09, cluster 8: without this, repos classified failures by
@@ -59,6 +62,7 @@ export type McpToolErrorKind =
   | 'http'
   | 'transport'
   | 'too_large'
+  | 'not_sent'
   | 'unknown';
 
 /** Every {@link McpToolErrorKind}, for validating a `kind` read off an unknown error. */
@@ -72,6 +76,7 @@ export const MCP_TOOL_ERROR_KINDS: ReadonlySet<McpToolErrorKind> = new Set<McpTo
   'http',
   'transport',
   'too_large',
+  'not_sent',
   'unknown',
 ]);
 
@@ -154,6 +159,19 @@ export function errorKindOf(err: unknown): McpToolErrorKind | undefined {
       ? (k as McpToolErrorKind)
       : undefined;
   });
+}
+
+/**
+ * A write refused because its tool call was cancelled before the request left (mcp-utils#468): kind `'not_sent'`,
+ * so nothing changed. The SDK runs a cancelled call's handler to completion and only drops its reply, so without this
+ * a write whose cancel landed after its plan's reads — one queued behind a blocked event loop above all — was still
+ * sent. Thrown by `refuseIfWriteCancelled` (the cancel module), which `registerWrite` runs before every `execute`.
+ */
+export class WriteCancelledError extends McpToolError {
+  constructor(hint = 'Nothing reached the service. If the action is still wanted, run it again (a confirmed write: preview it again, since its approval is used up).') {
+    super('The call was cancelled before anything was sent, so nothing changed.', { kind: 'not_sent', hint });
+    this.name = 'WriteCancelledError';
+  }
 }
 
 /**

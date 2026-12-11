@@ -52,6 +52,7 @@ describe('McpToolError status / kind', () => {
         'edge_blocked',
         'http',
         'no_credential',
+        'not_sent',
         'session_expired',
         'timeout',
         'too_large',
