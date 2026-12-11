@@ -154,8 +154,8 @@
   },
   "devDependencies": {
     "@fetchproxy/server": "^3.8.0",
-    "@modelcontextprotocol/client": "^2.4.0",
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@napi-rs/canvas": "^1.2.1",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
