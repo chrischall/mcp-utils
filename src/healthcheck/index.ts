@@ -82,7 +82,8 @@ export type CredentialHealthcheckArm =
    * status ladder, since the edge answers 403 just as a rejecting API does,
    * chrischall/mcp-host#1015), `session_expired` (credentials fine, no session
    * live; see {@link sessionProbe}), `verification_pending` (a second factor
-   * is outstanding), `timeout`, `http`, `transport`, `too_large`, `unknown`.
+   * is outstanding), `timeout`, `http`, `transport`, `too_large`, `not_sent`
+   * (a write refused before its request left; mcp-utils#468), `unknown`.
    */
   | McpToolErrorKind;
 

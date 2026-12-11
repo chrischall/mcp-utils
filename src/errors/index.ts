@@ -162,10 +162,6 @@ export function errorKindOf(err: unknown): McpToolErrorKind | undefined {
 }
 
 /**
- * The user's browser session isn't signed in to the upstream service. Distinct
- * from a transient bot-wall — this is a stable "go authenticate" condition.
- */
-/**
  * A write refused because its tool call was cancelled before the request left (mcp-utils#468): kind `'not_sent'`,
  * so nothing changed. The SDK runs a cancelled call's handler to completion and only drops its reply, so without this
  * a write whose cancel landed after its plan's reads — one queued behind a blocked event loop above all — was still
@@ -178,6 +174,10 @@ export class WriteCancelledError extends McpToolError {
   }
 }
 
+/**
+ * The user's browser session isn't signed in to the upstream service. Distinct
+ * from a transient bot-wall — this is a stable "go authenticate" condition.
+ */
 export class SessionNotAuthenticatedError extends McpToolError {
   constructor(service?: string, signInHost?: string) {
     const name = service ?? 'the service';
