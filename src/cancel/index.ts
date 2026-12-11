@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { WriteCancelledError } from '../errors/index.js';
 
 /**
  * The caller's cancellation, carried to whatever the tool does — without
@@ -147,6 +148,17 @@ export function killOnCancel(child: Killable, signal: NodeJS.Signals = 'SIGTERM'
 export function throwIfCancelled(): void {
   const signal = currentCallSignal();
   if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason));
+}
+
+/**
+ * Refuse a write whose tool call was cancelled, before its request leaves (mcp-utils#468): throws a
+ * {@link WriteCancelledError} (kind `'not_sent'`) when the ambient signal is aborted, else nothing. `registerWrite`
+ * runs it before every `execute`; a write that sends after further reads of its own should call it again right before
+ * the request. Unlike {@link throwIfCancelled}, which rethrows the signal's reason for long reads, this says in the
+ * fleet's one wording that nothing was sent.
+ */
+export function refuseIfWriteCancelled(): void {
+  if (currentCallSignal()?.aborted) throw new WriteCancelledError();
 }
 
 /** The part of the SDK's request context progress needs. */

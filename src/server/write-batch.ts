@@ -49,7 +49,7 @@
  */
 import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { currentCallSignal } from '../cancel/index.js';
+import { currentCallSignal, refuseIfWriteCancelled } from '../cancel/index.js';
 import { readEnvVar, type EnvSource } from '../config/index.js';
 import { messageOf, redactSecrets } from '../errors/index.js';
 import { textResult } from '../response/index.js';
@@ -151,6 +151,8 @@ export function registerWrite<Schema extends z.ZodObject, State, Result>(
       applyToolOverrides({ description: def.description, annotations: DEFAULT_ANNOTATIONS, inputSchema: def.inputSchema }, overrides),
       async (args: Record<string, unknown>, ctx: ServerContext) => {
         const { state } = await def.plan(args as z.infer<Schema>, ctx);
+        // mcp-utils#468: the SDK runs a cancelled call to completion, so refuse here rather than send.
+        refuseIfWriteCancelled();
         return render(await def.execute(state, ctx));
       },
     );
@@ -172,6 +174,8 @@ export function registerWrite<Schema extends z.ZodObject, State, Result>(
       const { gate, state } = await def.plan(args as z.infer<Schema>, ctx);
       const confirmed = await confirmWrite(ctx, { ...gate, tool: def.name, confirmToken, args });
       if (confirmed) return confirmed as CallToolResult;
+      // mcp-utils#468: a confirm whose call was cancelled sends nothing (its token is already spent).
+      refuseIfWriteCancelled();
       return render(await def.execute(state, ctx));
     },
   );

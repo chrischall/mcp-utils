@@ -782,7 +782,7 @@ tool surface can show the user.
 optional `status` (the upstream HTTP status) and `kind` — an `McpToolErrorKind`,
 the credential healthcheck's failure arms: `no_credential`,
 `credential_rejected`, `edge_blocked`, `session_expired`,
-`verification_pending`, `timeout`, `http`, `transport`, `too_large`, `unknown`. Seven fleet
+`verification_pending`, `timeout`, `http`, `transport`, `too_large`, `not_sent`, `unknown`. Seven fleet
 repos used to regex the message instead (`/401|403|forbidden/`,
 `/\b429\b|\b503\b/`, a `/auth|sign/` that matched "assign"), because a
 hint-adding `McpToolError` dropped the status of the `ApiError` it wrapped. The
@@ -798,6 +798,7 @@ library's own throwers set them:
 | `RequestTimeoutError` | — | `timeout` |
 | `EdgeBlockedError` | the edge's | `edge_blocked` |
 | `ResponseTooLargeError` | — | `too_large` |
+| `WriteCancelledError` | — | `not_sent` |
 | `WriteOutcomeUnknownError`, `GraphqlTransportError` | — | `timeout` or `transport` (by `timedOut`) |
 | `OAuth2RefreshError` | the endpoint's | `credential_rejected` for a 4xx other than 408/429, else `http` |
 | `TokenManager`'s "no refresh token is available" | — | `no_credential` |
@@ -1535,7 +1536,14 @@ await cancellableSleep(2_000);
 
 It cancels nothing by itself: it carries a signal, and the code that owns an
 operation decides whether stopping is safe. A tool that must finish a
-half-committed write simply does not ask. Outside a tool call — a unit test,
+half-committed write simply does not ask.
+
+**A write is the exception (#468).** The SDK runs a cancelled call to completion and only drops its reply, so a
+write whose cancel landed after its plan's reads — one queued behind a blocked event loop above all — was still sent.
+`registerWrite` (gated and ungated) now calls `refuseIfWriteCancelled()` before every `execute`: an aborted call
+throws `WriteCancelledError` (kind `'not_sent'`: nothing left, nothing changed; a confirm's token is already spent),
+and a call not cancelled runs as before. A write that reads again inside `execute` before its request may call
+`refuseIfWriteCancelled()` once more right before sending. Outside a tool call — a unit test,
 a CLI — `currentCallSignal()` is `undefined`, which every consumer must read
 as "no cancellation".
 
@@ -2517,7 +2525,7 @@ registerCredentialHealthcheckTool({
 
 Arms: `ok`, `no_credential`, `credential_rejected` (401/403),
 `edge_blocked`, `session_expired`, `verification_pending`, `timeout`, `http`,
-`transport`, `too_large`, `unknown` — with the same `classifyThrown` / `hints` hooks as the
+`transport`, `too_large`, `not_sent`, `unknown` — with the same `classifyThrown` / `hints` hooks as the
 bridge factory. Every failure arm is an `McpToolErrorKind`, so a thrown error
 that DECLARES a `kind` (see [`errors`](#errors--helpful-errors)) names its arm
 directly: the order is `classifyThrown`, then `edge_blocked`, then the declared
