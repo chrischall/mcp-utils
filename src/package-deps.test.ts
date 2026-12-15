@@ -48,6 +48,13 @@ describe('declared dependencies', () => {
     }
     expect([...missing]).toEqual([]);
   });
+
+  // Consumers on unpdf 2 take minor releases of this package automatically, and
+  // a peer range without 2.x makes their install fail with ERESOLVE. Dropping a
+  // major is a breaking change: do it on purpose, not through a dev bump (#475).
+  it('accepts both unpdf majors that convert is tested against', () => {
+    expect(pkg.peerDependencies?.unpdf?.split(' || ')).toEqual(['^2.2.3', '^3.0.0']);
+  });
 });
 
 /** Relative module specifiers a source file imports or re-exports (static and dynamic). */
