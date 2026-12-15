@@ -3137,7 +3137,7 @@ return {
 - The per-format converters (`convertPdf`, `convertXlsx`, `convertPptx`,
   `renderPdfPages`, `extractPdfText`) are exported too.
 
-**Optional peers.** Install only what you convert: `unpdf` (PDF), `exceljs` +
+**Optional peers.** Install only what you convert: `unpdf` 2 or 3 (PDF), `exceljs` +
 `fflate` (workbooks), `fflate` + `fast-xml-parser` (decks), and
 `@napi-rs/canvas` (PDF page images). Each is loaded with a dynamic `import()`
 when its format is converted. A missing one throws an `McpToolError` naming the
