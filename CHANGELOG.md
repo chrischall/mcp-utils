@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.14.0](https://github.com/chrischall/mcp-utils/compare/v3.13.2...v3.14.0) (2026-12-15)
+
+
+### Features
+
+* **server:** refuse a single write whose call was cancelled, and add a not_sent error kind ([#469](https://github.com/chrischall/mcp-utils/issues/469)) ([ed5f84e](https://github.com/chrischall/mcp-utils/commit/ed5f84e58fc26171551df1beb9cc2ec8ed17c979))
+
+
+### Bug Fixes
+
+* **convert:** support unpdf 3 alongside unpdf 2 ([#476](https://github.com/chrischall/mcp-utils/issues/476)) ([4093e76](https://github.com/chrischall/mcp-utils/commit/4093e7635f5e22d8cc0a7ca3164eb1f77b8d8ce2))
+
 ## [3.13.2](https://github.com/chrischall/mcp-utils/compare/v3.13.1...v3.13.2) (2026-12-05)
 
 
