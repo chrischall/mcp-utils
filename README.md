@@ -3307,14 +3307,14 @@ it('release files', () => expect(checkReleaseFiles({ root: ROOT, versionFiles: [
   `<prefix>_` aliases, at most one canonical tool per read intent, a hint on
   every tool but the healthcheck. Returns `{ problems, byIntent, canonical,
   missing }`; `expectMintHintContract` asserts it clean.
+  `listRegisteredTools(register | register[])` is the in-process source of the
+  same full `tools/list` (annotations, `inputSchema`, `_meta`).
 - **Canonical reads** — `canonicalReadProblems(tools, { x_list_events: 'ranged',
   x_list_unread: 'standing' })` (opt-in; `expectCanonicalReadContract` asserts
   it clean) requires of each canonical read: a recorded decision; for `ranged`,
   a `when` hint naming two input arguments, and for `standing` none; a `view`
   enum that offers `brief`; and no required argument beyond the ones a host
   fills (`when`, `subject`, `view`).
-  `listRegisteredTools(register | register[])` is the in-process source of the
-  same full `tools/list` (annotations, `inputSchema`, `_meta`).
 - **Packaging** — `checkPackaging({ root, requireFiles, minServerSchema, minNode })`:
   `repository.url`, public scoped access, `files`, one bin; plugin.json
   `mcpServers` (never `mcp`) pointing at a real file; `.mcp.json` launching
