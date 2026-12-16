@@ -654,6 +654,13 @@ exists to be read by a person); `minifiedResult` is the same rule with no view
 to hand. Formatting whitespace only — whitespace *inside* a value is content
 and is never touched.
 
+A write answers with `writeResult({ status, spoken, ...data })`, the same
+minified block: `status` is `confirmed`, `sent-unconfirmed` or `unchanged`
+(`WRITE_STATUSES`), and the optional `spoken` is one past-tense sentence a
+voice client says as it is (one line, at most `WRITE_SPOKEN_MAX`, 160
+characters; a longer one is left out). See
+[`docs/CONFIRM-TOKEN.md`](docs/CONFIRM-TOKEN.md#write-results).
+
 **View composition — `viewArg` / `viewResponse` / `createViewKit`.** The
 `src/view.ts` that viator, tripadvisor, eventbrite and getyourguide each wrote
 over the primitives above (fleet-audit#1348), as one export:

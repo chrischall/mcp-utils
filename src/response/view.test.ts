@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { z } from 'zod';
-import { VIEWS, DEFAULT_VIEW, viewParam, resolveView, viewResult, minifiedResult, projectOrRaw } from './view.js';
+import { VIEWS, DEFAULT_VIEW, viewParam, resolveView, viewResult, minifiedResult, projectOrRaw, writeResult, WRITE_SPOKEN_MAX, WRITE_STATUSES } from './view.js';
+import * as root from '../index.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -113,6 +114,49 @@ describe('whitespace', () => {
   it('preserves key order, which several repos make load-bearing', () => {
     const text = (minifiedResult({ complete: false, messages: [] }).content[0] as { text: string }).text;
     expect(text).toBe('{"complete":false,"messages":[]}');
+  });
+});
+
+describe('writeResult', () => {
+  const textOf = (r: ReturnType<typeof writeResult>) => (r.content[0] as { text: string }).text;
+
+  it('is one minified text block: status, then spoken, then the data', () => {
+    const result = writeResult({ id: 7, status: 'confirmed', observed: { on: true }, spoken: 'The spa pump is on.' });
+    expect(result.content).toHaveLength(1);
+    expect(result.isError).toBeUndefined();
+    expect(textOf(result)).toBe('{"status":"confirmed","spoken":"The spa pump is on.","id":7,"observed":{"on":true}}');
+  });
+
+  it('omits spoken when there is none', () => {
+    expect(textOf(writeResult({ status: 'unchanged', id: 7 }))).toBe('{"status":"unchanged","id":7}');
+    expect(textOf(writeResult({ status: 'unchanged', spoken: undefined }))).toBe('{"status":"unchanged"}');
+  });
+
+  it('puts a multi-line spoken on one line', () => {
+    expect(JSON.parse(textOf(writeResult({ status: 'confirmed', spoken: ' The spa pump\n  is on. ' }))).spoken).toBe(
+      'The spa pump is on.',
+    );
+  });
+
+  it('leaves out a blank or over-long spoken, never cutting or throwing: the write has already run', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fits = 'x'.repeat(WRITE_SPOKEN_MAX);
+    expect(JSON.parse(textOf(writeResult({ status: 'confirmed', spoken: fits }))).spoken).toBe(fits);
+    expect(textOf(writeResult({ status: 'confirmed', spoken: ' \n ' }))).toBe('{"status":"confirmed"}');
+    expect(warn).not.toHaveBeenCalled();
+    expect(textOf(writeResult({ status: 'sent-unconfirmed', spoken: `${fits}y`, id: 7 }))).toBe(
+      '{"status":"sent-unconfirmed","id":7}',
+    );
+    // The length is logged, never the sentence: it names a person's own things.
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]![0])).toContain('161');
+    expect(String(warn.mock.calls[0]![0])).not.toContain('xxx');
+  });
+
+  it('is exported from the root barrel, with its vocabulary', () => {
+    expect(root.writeResult).toBe(writeResult);
+    expect(WRITE_STATUSES).toEqual(['confirmed', 'sent-unconfirmed', 'unchanged']);
+    expect(WRITE_SPOKEN_MAX).toBe(160);
   });
 });
 

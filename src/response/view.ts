@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { stripMediaUrls } from './media.js';
-import { briefResult, briefViewParam, isBriefView, type BriefResultOptions } from './brief.js';
+import { briefFlat, briefResult, briefViewParam, isBriefView, type BriefResultOptions } from './brief.js';
 
 /**
  * The fleet's response-shape vocabulary (`docs/fleet-conventions.md`,
@@ -135,6 +135,56 @@ export function resolveView(value: string | undefined, honoured: readonly View[]
  */
 export function minifiedResult(data: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(data) }] };
+}
+
+/**
+ * How sure a write's result is that what it asked for now holds
+ * (docs/CONFIRM-TOKEN.md §6, "Write results"): `confirmed` — it ran, and the
+ * server saw the change; `sent-unconfirmed` — it was sent, and the change has
+ * not been seen yet; `unchanged` — it was already so, and nothing was sent.
+ */
+export const WRITE_STATUSES = ['confirmed', 'sent-unconfirmed', 'unchanged'] as const;
+
+/** One of {@link WRITE_STATUSES}. */
+export type WriteStatus = (typeof WRITE_STATUSES)[number];
+
+/** The longest `spoken` a write result carries, in UTF-16 units; a client ignores a longer one. */
+export const WRITE_SPOKEN_MAX = 160;
+
+/** What {@link writeResult} takes: the status, the optional sentence, and the tool's own data. */
+export interface WriteResultFields {
+  status: WriteStatus;
+  /**
+   * One past-tense sentence for a person, spoken or shown as it is: human
+   * labels, no ids, one line, at most {@link WRITE_SPOKEN_MAX} characters.
+   */
+  spoken?: string | undefined;
+  /** The result's data. A `note` here is for the model; it is never shown to a person. */
+  [key: string]: unknown;
+}
+
+/**
+ * What a write tool answers once the write is done, as one minified JSON text
+ * block ({@link minifiedResult}): `status`, then `spoken`, then the data.
+ *
+ * ```ts
+ * return writeResult({ status: 'confirmed', spoken: 'The spa pump is on.', id, observed });
+ * ```
+ *
+ * `spoken` is put on one line; blank, or still over {@link WRITE_SPOKEN_MAX}
+ * characters, it is LEFT OUT (with a stderr warning when too long) and a
+ * client says its own sentence for the `status`. Never cut — half a sentence
+ * can say the opposite — and never thrown: the write has already run, and an
+ * error would invite a second one.
+ */
+export function writeResult(fields: WriteResultFields): CallToolResult {
+  const { status, spoken, ...data } = fields;
+  const line = briefFlat(spoken);
+  const fits = line !== undefined && line.length <= WRITE_SPOKEN_MAX;
+  if (line !== undefined && !fits) {
+    console.error(`[mcp-utils] WARNING: writeResult left out a ${line.length}-character spoken (at most ${WRITE_SPOKEN_MAX}).`);
+  }
+  return minifiedResult({ status, ...(fits ? { spoken: line } : {}), ...data });
 }
 
 /**

@@ -22,6 +22,7 @@ import {
 import { CONFIRM_FLOW_SENTENCE, CONFIRM_INJECTION_RULE } from './confirm-write.js';
 import { CONFIRM_TOOL_DESCRIPTION, PENDING_NOT_FOUND_NOTE } from './confirm-replay.js';
 import { confirmToolInstruction } from './confirm-token.js';
+import { WRITE_SPOKEN_MAX, WRITE_STATUSES } from '../response/index.js';
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const DOC = read('../../docs/CONFIRM-TOKEN.md');
@@ -165,6 +166,14 @@ describe('docs/CONFIRM-TOKEN.md matches the implementation', () => {
     const [sentence, hint] = (refused.note as string).split('. Set ');
     expect(DOC.replace(/\s+/g, ' ')).toContain(sentence!.replace(/\s+/g, ' '));
     expect(DOC.replace(/\s+/g, ' ')).toContain(`Set ${hint}`);
+  });
+
+  it('defines every write-result status and the spoken bound', () => {
+    const start = DOC.indexOf('### Write results');
+    const section = DOC.slice(start, DOC.indexOf('\n## ', start));
+    expect(start).toBeGreaterThan(DOC.indexOf('## 6. Result shapes'));
+    for (const status of WRITE_STATUSES) expect(section).toContain(`| \`${status}\` |`);
+    expect(section.replace(/\s+/g, ' ')).toContain(`at most ${WRITE_SPOKEN_MAX} characters`);
   });
 
   it("the doc's test vector verifies with the real implementation", () => {
