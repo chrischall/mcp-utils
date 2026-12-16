@@ -6,9 +6,12 @@ import {
   annotationProblems,
   mintHintReport,
   expectMintHintContract,
+  canonicalReadProblems,
+  expectCanonicalReadContract,
   listRegisteredTools,
   type ListedTool,
 } from './index.js';
+import { briefViewParam, briefWindowParams } from '../response/index.js';
 
 const read = (name: string, extra: Partial<ListedTool> = {}): ListedTool => ({
   name,
@@ -148,6 +151,102 @@ describe('mintHintReport', () => {
   it('expectMintHintContract fails with the problem list', () => {
     expect(() => expectMintHintContract([tool('x_b')], { prefix: 'x' })).toThrow(/no _meta\.mint hint/);
     expect(() => expectMintHintContract([tool('x_healthcheck')], { prefix: 'x' })).not.toThrow();
+  });
+});
+
+describe('canonicalReadProblems', () => {
+  const VIEW = { type: 'string', enum: ['compact', 'full', 'brief'] };
+  const canonical = (
+    name: string,
+    properties: Record<string, unknown>,
+    mint: Record<string, unknown> = {},
+    required: string[] = [],
+  ): ListedTool => ({
+    ...read(name),
+    inputSchema: { type: 'object', properties, required },
+    _meta: { mint: { domain: 'school', intent: 'whats-due', canonical: true, ...mint } },
+  });
+  const ranged = canonical('x_due', { from: {}, to: {}, view: VIEW }, { when: { start: 'from', end: 'to' } });
+  const standing = canonical('x_unread', { view: VIEW }, { intent: 'whats-new' });
+
+  it('passes a good ranged read and a good standing read, and ignores every other tool', () => {
+    const lookup: ListedTool = { ...read('x_get'), _meta: { mint: { domain: 'school', intent: 'lookup' } } };
+    expect(canonicalReadProblems([ranged, standing, lookup, read('x_healthcheck')], { x_due: 'ranged', x_unread: 'standing' })).toEqual([]);
+  });
+
+  it('fails a canonical read with no recorded decision', () => {
+    expect(canonicalReadProblems([ranged, standing], { x_due: 'ranged' })).toEqual([
+      'x_unread: no recorded decision; say whether this canonical read is "ranged" or "standing"',
+    ]);
+  });
+
+  it('fails a read that needs an argument the host cannot fill and offers no brief rung', () => {
+    const tool = canonical(
+      'x_announcements',
+      { contextCodes: { type: 'array' }, view: { type: 'string', enum: ['compact', 'full'] } },
+      { intent: 'whats-new' },
+      ['contextCodes'],
+    );
+    expect(canonicalReadProblems([tool], { x_announcements: 'standing' })).toEqual([
+      'x_announcements: view must be an enum that offers "brief"',
+      'x_announcements: required argument "contextCodes" is one the host cannot fill (it fills only when, subject and view)',
+    ]);
+  });
+
+  it('lets the arguments the host fills be required', () => {
+    const tool = canonical(
+      'x_due',
+      { from: {}, to: {}, child: {}, view: VIEW },
+      { when: { start: 'from', end: 'to' }, subject: 'child' },
+      ['from', 'to', 'child', 'view'],
+    );
+    expect(canonicalReadProblems([tool], { x_due: 'ranged' })).toEqual([]);
+  });
+
+  it('holds the decision to the served hint', () => {
+    const noWhen = canonical('x_a', { view: VIEW });
+    const badWhen = canonical('x_b', { from: {}, view: VIEW }, { when: { start: 'from', end: 'until' } });
+    const oneArg = canonical('x_c', { day: {}, view: VIEW }, { when: { start: 'day', end: 'day' } });
+    expect(canonicalReadProblems([noWhen, badWhen, oneArg], { x_a: 'ranged', x_b: 'ranged', x_c: 'ranged' })).toEqual([
+      'x_a: ranged, but its hint has no when { start, end } naming two input arguments',
+      'x_b: ranged, but its hint has no when { start, end } naming two input arguments',
+      'x_c: ranged, but its hint has no when { start, end } naming two input arguments',
+    ]);
+    expect(canonicalReadProblems([ranged], { x_due: 'standing' })).toEqual([
+      'x_due: standing, but its hint declares when, so the host treats it as ranged',
+    ]);
+  });
+
+  it('reports a decision left behind by a renamed tool, and a read with no view at all', () => {
+    expect(canonicalReadProblems([canonical('x_new', {})], { x_new: 'standing', x_old: 'ranged' })).toEqual([
+      'x_new: view must be an enum that offers "brief"',
+      'x_old: has a recorded decision but is not a canonical read',
+    ]);
+  });
+
+  it('finds brief in the schemas the shared view parameters serve', async () => {
+    const tools = await listRegisteredTools((server) =>
+      server.registerTool(
+        'x_due',
+        {
+          description: 'd',
+          inputSchema: z.object({ ...briefWindowParams(), view: briefViewParam(['compact', 'full']) }),
+          annotations: { readOnlyHint: true, openWorldHint: true },
+          _meta: { mint: { domain: 'school', intent: 'whats-due', canonical: true, when: { start: 'start', end: 'end' } } },
+        },
+        async () => ({ content: [] }),
+      ),
+    );
+    expect(canonicalReadProblems(tools, { x_due: 'ranged' })).toEqual([]);
+  });
+
+  it('is opt-in: the mint hint contract says nothing about ranges', () => {
+    expect(mintHintReport([standing], { prefix: 'x' }).problems).toEqual([]);
+  });
+
+  it('expectCanonicalReadContract fails with the problem list', () => {
+    expect(() => expectCanonicalReadContract([standing], {})).toThrow(/x_unread: no recorded decision/);
+    expect(() => expectCanonicalReadContract([standing], { x_unread: 'standing' })).not.toThrow();
   });
 });
 

@@ -713,6 +713,13 @@ Unbound: `briefViewParam(rungs, note?)` (rungs may be just `['full']`),
 `briefResult(lines, { whoWrote?, header?, total?, shown?, more?, errors? })`,
 `briefNotes`, `briefNote`, `briefFlat`, `escapeBriefTitle`, `isBriefView`.
 
+A read that takes a date range spreads `briefWindowParams()` into its input
+schema (`start` / `end`, optional, inclusive `YYYY-MM-DD` days in the caller's
+zone) and, where the upstream cannot filter, keeps the rows for which
+`inBriefWindow(date, start, end)` is true, with `date` the same `briefDate`
+value the line prints. An undated item is in no window; say how many were left
+out in a note.
+
 ### `errors` — helpful errors
 
 `McpToolError` and its subclasses (`SessionNotAuthenticatedError`,
@@ -3293,6 +3300,12 @@ it('release files', () => expect(checkReleaseFiles({ root: ROOT, versionFiles: [
   `<prefix>_` aliases, at most one canonical tool per read intent, a hint on
   every tool but the healthcheck. Returns `{ problems, byIntent, canonical,
   missing }`; `expectMintHintContract` asserts it clean.
+- **Canonical reads** — `canonicalReadProblems(tools, { x_list_events: 'ranged',
+  x_list_unread: 'standing' })` (opt-in; `expectCanonicalReadContract` asserts
+  it clean) requires of each canonical read: a recorded decision; for `ranged`,
+  a `when` hint naming two input arguments, and for `standing` none; a `view`
+  enum that offers `brief`; and no required argument beyond the ones a host
+  fills (`when`, `subject`, `view`).
   `listRegisteredTools(register | register[])` is the in-process source of the
   same full `tools/list` (annotations, `inputSchema`, `_meta`).
 - **Packaging** — `checkPackaging({ root, requireFiles, minServerSchema, minNode })`:

@@ -705,7 +705,20 @@ never values. The rules a reviewer holds:
   `lookup` and write hints only — a valid outcome, not a gap to paper over.
 - **A canonical read gains `view: 'brief'`** — one line per item, ≤ 120
   chars, `title — <ISO date | no date> — <status>` (truncate the title, never
-  the tail) — and `when: { start, end }` where it takes a range.
+  the tail).
+- **Every canonical read is RANGED or STANDING — decide, and record it in the
+  hints test.** *Ranged*: it takes a date range (`...briefWindowParams()`),
+  names the two arguments in `when: { start, end }`, and answers only for that
+  range — filtered upstream where the API can, else with
+  `inBriefWindow(date, start, end)` on the same date the line prints, paging
+  past the range or saying `-- N of M shown`, with undated open items counted
+  in a note. *Standing*: it answers with everything open, unread or upcoming
+  whatever the window, and declares no `when`; the host then says the window
+  was not applied. There is no hint key for standing: a missing `when` IS
+  standing to the host, so one left out by accident reads as a decision.
+- **A canonical read requires no argument the host cannot fill.** It fills the
+  `when` pair, `subject` and `view: 'brief'`, nothing else; any other required
+  argument makes the read fail on every ask. Give it a default.
 - **`subject` only where the MCP has a LISTABLE set** (children, properties,
   systems, accounts). The subject argument then publishes the LABELS as a
   JSON Schema `enum` built at start from what the MCP can list: bounded
@@ -729,7 +742,10 @@ Read before writing one (fetch `origin/main`): canvas-parent-mcp
 the decision. Use `/test`'s kit: `expectMintHintContract(tools, { prefix, domain })`
 runs the contract rules, and `mintHintReport(tools, …).byIntent` is what you
 assert against your intent table (`tools` from `listBundleTools({ root })` or
-`listRegisteredTools`). The hand-written form it replaces, for reference:
+`listRegisteredTools`). Beside it, `expectCanonicalReadContract(tools,
+{ x_list_items: 'ranged', x_list_unread: 'standing' })` holds each canonical
+read to its recorded decision, a `view` enum that offers `brief`, and no
+required argument the host cannot fill. The hand-written form it replaces, for reference:
 
 ```ts
 const EXPECTED: Record<string, string> = { x_list_items: 'whats-due', x_get_item: 'lookup' /* every tool */ };

@@ -196,6 +196,94 @@ export function expectMintHintContract(tools: readonly ListedTool[], options: Mi
 }
 
 /**
+ * What a repo records about each canonical read. `ranged`: it takes a date
+ * range and answers only for it. `standing`: it answers with everything open,
+ * unread or upcoming whatever the window, and a host says so.
+ */
+export type CanonicalReadDecision = 'ranged' | 'standing';
+
+/** Every value a JSON Schema property offers through `enum` / `const`, its `anyOf` / `oneOf` branches included. */
+function offeredValues(schema: unknown): unknown[] {
+  if (typeof schema !== 'object' || schema === null) return [];
+  const s = schema as Record<string, unknown>;
+  return [
+    ...(Array.isArray(s.enum) ? s.enum : []),
+    ...('const' in s ? [s.const] : []),
+    ...[s.anyOf, s.oneOf].flatMap((branches) => (Array.isArray(branches) ? branches.flatMap(offeredValues) : [])),
+  ];
+}
+
+/**
+ * Whether a host can really ask every canonical read its question, as readable
+ * lines (`[]` when clean). Opt-in, beside {@link mintHintReport}, which checks
+ * the hints themselves. `decisions` is the repo's own record, by tool name —
+ * the hint carries no such key, since a host reads an absent `when` as
+ * standing, so nothing else tells a decision from an oversight. Per read:
+ *
+ * 1. a recorded {@link CanonicalReadDecision};
+ * 2. `ranged` ⇒ a `when` hint naming two different input properties;
+ *    `standing` ⇒ no `when`;
+ * 3. a `view` enum that offers `brief`;
+ * 4. no REQUIRED argument the host cannot fill — it fills the `when` pair,
+ *    `subject` and `view`, and nothing else, so any other one makes the read
+ *    fail on every ask.
+ *
+ * A decision naming no canonical read is reported too (a renamed tool).
+ */
+export function canonicalReadProblems(
+  tools: readonly ListedTool[],
+  decisions: Readonly<Record<string, CanonicalReadDecision>>,
+): string[] {
+  const problems: string[] = [];
+  const canonical = new Set<string>();
+  for (const tool of tools) {
+    const hint = tool._meta?.mint as { canonical?: unknown; subject?: unknown; when?: unknown } | null | undefined;
+    if (hint?.canonical !== true) continue;
+    canonical.add(tool.name);
+    const properties = tool.inputSchema?.properties ?? {};
+    const when = hint.when as { start?: unknown; end?: unknown } | null | undefined;
+    const isInput = (name: unknown) => typeof name === 'string' && Object.hasOwn(properties, name);
+
+    const decision = decisions[tool.name];
+    if (decision === 'ranged') {
+      if (!isInput(when?.start) || !isInput(when?.end) || when?.start === when?.end) {
+        problems.push(`${tool.name}: ranged, but its hint has no when { start, end } naming two input arguments`);
+      }
+    } else if (decision === 'standing') {
+      if (when !== undefined) problems.push(`${tool.name}: standing, but its hint declares when, so the host treats it as ranged`);
+    } else {
+      problems.push(`${tool.name}: no recorded decision; say whether this canonical read is "ranged" or "standing"`);
+    }
+
+    if (!offeredValues(properties.view).includes('brief')) {
+      problems.push(`${tool.name}: view must be an enum that offers "brief"`);
+    }
+    const filled: unknown[] = [when?.start, when?.end, hint.subject, 'view'];
+    const required = Array.isArray(tool.inputSchema?.required) ? (tool.inputSchema.required as unknown[]) : [];
+    for (const name of required) {
+      if (!filled.includes(name)) {
+        problems.push(
+          `${tool.name}: required argument ${JSON.stringify(name)} is one the host cannot fill (it fills only when, subject and view)`,
+        );
+      }
+    }
+  }
+  for (const name of Object.keys(decisions)) {
+    if (!canonical.has(name)) problems.push(`${name}: has a recorded decision but is not a canonical read`);
+  }
+  return problems;
+}
+
+/** Assert {@link canonicalReadProblems} finds nothing (a vitest `expect`, so the diff lists every problem). */
+export function expectCanonicalReadContract(
+  tools: readonly ListedTool[],
+  decisions: Readonly<Record<string, CanonicalReadDecision>>,
+): void {
+  const problems = canonicalReadProblems(tools, decisions);
+  expect(problems, `canonical read contract:\n${problems.join('\n')}`).toEqual([]);
+}
+
+/**
  * Register `register` (one function or several) on a fresh server and return
  * its full `tools/list` — annotations, `inputSchema` and `_meta` included,
  * which {@link TestHarness.listTools} trims away. The in-process sibling of
