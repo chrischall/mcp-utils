@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import * as root from '../index.js';
 import {
   BRIEF_MAX,
@@ -15,7 +16,9 @@ import {
   briefNotes,
   briefResult,
   briefViewParam,
+  briefWindowParams,
   escapeBriefTitle,
+  inBriefWindow,
   isBriefView,
 } from './brief.js';
 import { createViewKit } from './view.js';
@@ -313,6 +316,59 @@ describe('briefViewParam', () => {
     expect(isBriefView('brief')).toBe(true);
     expect(isBriefView('compact')).toBe(false);
     expect(isBriefView(undefined)).toBe(false);
+  });
+});
+
+describe('briefWindowParams', () => {
+  const schema = z.object(briefWindowParams());
+
+  it('is two optional ISO dates', () => {
+    expect(schema.parse({})).toEqual({});
+    expect(schema.parse({ start: '2026-12-01', end: '2026-12-31' })).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(() => schema.parse({ start: '12/01/2026' })).toThrow();
+    expect(() => schema.parse({ end: '2026-02-30' })).toThrow();
+  });
+
+  it("says both ends are inclusive days in the caller's zone, on the wrapper a host reads", () => {
+    const { start, end } = briefWindowParams();
+    for (const p of [start, end]) {
+      expect(p.description).toMatch(/inclusive/);
+      expect(p.description).toMatch(/your time zone/);
+      expect(p.description).toContain('YYYY-MM-DD');
+    }
+  });
+});
+
+describe('inBriefWindow', () => {
+  const inWeek = (date: string | null | undefined) => inBriefWindow(date, '2026-12-14', '2026-12-20');
+
+  it('includes both ends and nothing beyond them', () => {
+    expect(['2026-12-13', '2026-12-14', '2026-12-17', '2026-12-20', '2026-12-21'].map(inWeek)).toEqual([
+      false, true, true, true, false,
+    ]);
+    expect(inBriefWindow('2026-12-14', '2026-12-14', '2026-12-14')).toBe(true);
+  });
+
+  it('leaves an omitted end open', () => {
+    expect(inBriefWindow('2026-12-13', '2026-12-14')).toBe(false);
+    expect(inBriefWindow('2030-01-01', '2026-12-14')).toBe(true);
+    expect(inBriefWindow('2020-01-01', undefined, '2026-12-20')).toBe(true);
+    expect(inBriefWindow('2026-12-21', undefined, '2026-12-20')).toBe(false);
+  });
+
+  it('keeps an undated item only when no window was asked for', () => {
+    for (const undated of [NO_DATE, undefined, null, '']) {
+      expect(inWeek(undated)).toBe(false);
+      expect(inBriefWindow(undated, '2026-12-14')).toBe(false);
+      expect(inBriefWindow(undated)).toBe(true);
+    }
+  });
+
+  it('judges the date the line prints: a late evening is still its own day', () => {
+    // 2026-12-21T01:30Z is 20 December in New York.
+    const printed = briefDate('2026-12-21T01:30:00Z', { timeZone: 'America/New_York' });
+    expect(inWeek(printed)).toBe(true);
+    expect(briefLine({ title: 'Concert', date: printed, status: 'going' })).toContain('2026-12-20');
   });
 });
 

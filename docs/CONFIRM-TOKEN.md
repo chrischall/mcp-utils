@@ -19,7 +19,7 @@ real `verifyConfirmToken`.
 3. [The key](#3-key-derivation)
 4. [What is bound: the payload hash](#4-the-payload-hash)
 5. [Verify order](#5-verify-order)
-6. [Results: phase 1, phase 2, refusals](#6-result-shapes)
+6. [Results: phase 1, phase 2, refusals, the write's own result](#6-result-shapes)
 7. [The `confirmToken` parameter and the model-facing text](#7-model-facing-text)
 8. [Environment: `MCP_CONFIRM_*`](#8-environment)
 9. [The spent-token store](#9-spent-token-store)
@@ -199,9 +199,10 @@ token that has also expired reads `TOKEN_EXPIRED`, not `TOKEN_REUSED`.
 
 ## 6. Result shapes
 
-Every result below is an MCP `CallToolResult` whose single `text` content is
+Every gate result below is an MCP `CallToolResult` whose single `text` content is
 the JSON object shown (pretty-printed, 2-space indent). Nothing has been done
-in any of them.
+in any of them. What the tool answers once the write has run is
+[Write results](#write-results), at the end of this section.
 
 **Phase 1** — called without `confirmToken` on the token rail (not an error):
 
@@ -281,6 +282,37 @@ instead."; with an invalid TTL, that `MCP_CONFIRM_TTL_SECONDS` must be fixed
 
 A failed fresh read (`subject()` returning an error result) is passed back
 unchanged on either phase.
+
+### Write results
+
+What a gated tool answers after the write, on either rail, and when phase 1
+finds there is nothing to do. `writeResult({ status, spoken, ...data })` builds
+it: one `text` content, minified JSON, keys in this order. Every field is
+optional for a tool that predates this section; a client reads what is there.
+
+```json
+{"status":"confirmed","spoken":"The spa pump is on.","…":"the tool's own data"}
+```
+
+| `status` | meaning |
+|---|---|
+| `confirmed` | the write ran, and the server saw the change |
+| `sent-unconfirmed` | the write was sent, and the server has not seen the change yet; a client claims no new state |
+| `unchanged` | it was already so; nothing was sent |
+
+Any other `status`, or none, says nothing about the new state. A write whose
+outcome is unknown (it timed out, the connection dropped) is not
+`sent-unconfirmed`.
+
+- **`spoken`** (optional) is for a person, who hears or reads it as it is: one
+  past-tense sentence with human labels and no ids, on one line, at most 160
+  characters. `writeResult` collapses whitespace and line breaks to single
+  spaces, then leaves `spoken` out when it is blank or still too long: it never
+  cuts the sentence, and never fails a write that has already run. Without a
+  usable `spoken`, a client says its own sentence for the `status`.
+- **`note`** in a write result is for the model ("check again with …") and is
+  never shown to a person. This is not the preview's `note` (§10), which the
+  user does see.
 
 ## 7. Model-facing text
 

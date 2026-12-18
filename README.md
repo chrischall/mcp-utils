@@ -654,6 +654,13 @@ exists to be read by a person); `minifiedResult` is the same rule with no view
 to hand. Formatting whitespace only — whitespace *inside* a value is content
 and is never touched.
 
+A write answers with `writeResult({ status, spoken, ...data })`, the same
+minified block: `status` is `confirmed`, `sent-unconfirmed` or `unchanged`
+(`WRITE_STATUSES`), and the optional `spoken` is one past-tense sentence a
+voice client says as it is (one line, at most `WRITE_SPOKEN_MAX`, 160
+characters; a longer one is left out). See
+[`docs/CONFIRM-TOKEN.md`](docs/CONFIRM-TOKEN.md#write-results).
+
 **View composition — `viewArg` / `viewResponse` / `createViewKit`.** The
 `src/view.ts` that viator, tripadvisor, eventbrite and getyourguide each wrote
 over the primitives above (fleet-audit#1348), as one export:
@@ -712,6 +719,13 @@ return kit.viewResponse(args.view, rows);
 Unbound: `briefViewParam(rungs, note?)` (rungs may be just `['full']`),
 `briefResult(lines, { whoWrote?, header?, total?, shown?, more?, errors? })`,
 `briefNotes`, `briefNote`, `briefFlat`, `escapeBriefTitle`, `isBriefView`.
+
+A read that takes a date range spreads `briefWindowParams()` into its input
+schema (`start` / `end`, optional, inclusive `YYYY-MM-DD` days in the caller's
+zone) and, where the upstream cannot filter, keeps the rows for which
+`inBriefWindow(date, start, end)` is true, with `date` the same `briefDate`
+value the line prints. An undated item is in no window; say how many were left
+out in a note.
 
 ### `errors` — helpful errors
 
@@ -3295,6 +3309,12 @@ it('release files', () => expect(checkReleaseFiles({ root: ROOT, versionFiles: [
   missing }`; `expectMintHintContract` asserts it clean.
   `listRegisteredTools(register | register[])` is the in-process source of the
   same full `tools/list` (annotations, `inputSchema`, `_meta`).
+- **Canonical reads** — `canonicalReadProblems(tools, { x_list_events: 'ranged',
+  x_list_unread: 'standing' })` (opt-in; `expectCanonicalReadContract` asserts
+  it clean) requires of each canonical read: a recorded decision; for `ranged`,
+  a `when` hint naming two input arguments, and for `standing` none; a `view`
+  enum that offers `brief`; and no required argument beyond the ones a host
+  fills (`when`, `subject`, `view`).
 - **Packaging** — `checkPackaging({ root, requireFiles, minServerSchema, minNode })`:
   `repository.url`, public scoped access, `files`, one bin; plugin.json
   `mcpServers` (never `mcp`) pointing at a real file; `.mcp.json` launching

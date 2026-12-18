@@ -93,7 +93,10 @@ export interface ConfirmWriteOptions {
   tool: string;
   /** Stable `<service>.<verb>` action id. */
   action: string;
-  /** One human sentence naming what happens; shown as the preview's `action`. */
+  /**
+   * One human sentence naming what happens; shown as the preview's `action`.
+   * Voice clients speak it: no serials, arrows or camelCase.
+   */
   summary?: string;
   /**
    * The prompt shown above the preview. Defaults to

@@ -23,6 +23,7 @@
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { todayIso, type UserTimeZoneOptions } from '../dates/index.js';
+import { IsoDate } from '../zod/index.js';
 import { UNTRUSTED_CONTENT_RULE, untrustedResult } from './untrusted.js';
 import { VIEWS, describeViews, type View } from './view.js';
 
@@ -167,6 +168,50 @@ export function briefDate(value: unknown, opts: UserTimeZoneOptions = {}): strin
   const us = US_DATE.exec(s);
   if (us) return `${us[3]}-${us[1]!.padStart(2, '0')}-${us[2]!.padStart(2, '0')}`;
   return NO_DATE;
+}
+
+/** The two arguments {@link briefWindowParams} returns. */
+export type BriefWindowParams = {
+  start: z.ZodOptional<typeof IsoDate>;
+  end: z.ZodOptional<typeof IsoDate>;
+};
+
+/**
+ * The date range of a RANGED canonical read: two optional `YYYY-MM-DD` days,
+ * both inclusive, in the caller's zone — what a host sends for "this week".
+ * Spread them into the input schema and name them in the hint, or rename them
+ * on the way in:
+ *
+ * ```ts
+ * inputSchema: z.object({ ...briefWindowParams(), view: briefViewParam(['compact', 'full']) }),
+ * _meta: familyMeta('whats-on', { canonical: true, when: { start: 'start', end: 'end' } }),
+ * ```
+ *
+ * A STANDING read (everything open, unread or upcoming, whatever the window)
+ * takes neither and declares no `when`.
+ */
+export function briefWindowParams(): BriefWindowParams {
+  return {
+    start: IsoDate.optional().describe('First day of the range, YYYY-MM-DD, inclusive, in your time zone. Omit for no lower bound.'),
+    end: IsoDate.optional().describe('Last day of the range, YYYY-MM-DD, inclusive, in your time zone. Omit for no upper bound.'),
+  };
+}
+
+/**
+ * Whether an item belongs in a window of inclusive `YYYY-MM-DD` days, for a
+ * read that filters in its own brief view. Pass the SAME {@link briefDate}
+ * value the line prints, so the two can never disagree about the day; an
+ * omitted end is open.
+ *
+ * An undated item ({@link NO_DATE}, blank, unreadable) is in no window: it is
+ * `true` only when neither end was given. Count the undated open items a
+ * window leaves out in a note ({@link briefNote}) rather than dropping them
+ * silently — and filter every page the range needs, or say `-- N of M shown`.
+ */
+export function inBriefWindow(date: string | null | undefined, start?: string, end?: string): boolean {
+  const day = briefDate(date);
+  if (day === NO_DATE) return start === undefined && end === undefined;
+  return (start === undefined || day >= start) && (end === undefined || day <= end);
 }
 
 /**
