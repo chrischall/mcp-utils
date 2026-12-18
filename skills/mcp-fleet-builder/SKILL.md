@@ -685,10 +685,10 @@ For reference:
 
 ```ts
 { domain?: 'school'|'home'|'work'|'family'|'health'|'money'|'travel'|'food',
-  intent?: 'whats-new'|'whats-due'|'whats-on'|'lookup'|'turn-on-off'|'send'|'change'|'other',
+  intent?: 'whats-new'|'whats-due'|'whats-on'|'whats-status'|'lookup'|'turn-on-off'|'send'|'change'|'other',
   canonical?: true,              // only on a read with readOnlyHint: true
   subject?: string,              // argument name taking the person's subject
-  when?: { start: string; end: string },   // argument names for the range
+  when?: { start: string; end: string },   // argument names for the range; never on whats-status
   aliases?: string[] }           // ≤ 8, each ≤ 40 chars, lowercase
 ```
 
@@ -699,10 +699,14 @@ never values. The rules a reviewer holds:
   healthcheck is registered by mcp-utils, carries no `_meta` unless you pass
   one (the factories accept `_meta` now; don't), and joins no group.
 - **`canonical: true` on at most one read per `whats-new` / `whats-due` /
-  `whats-on` the MCP genuinely answers**, and only where the tool is
+  `whats-on` / `whats-status` the MCP genuinely answers**, and only where the tool is
   `readOnlyHint: true`. Writes are never canonical; `lookup`/`other` reads
-  are never canonical. Nothing answers a what's-new/due/on question? Ship
+  are never canonical. Nothing answers one of those questions? Ship
   `lookup` and write hints only — a valid outcome, not a gap to paper over.
+- **`whats-status` is what is on or off NOW** ("is the hot tub on?"), for an
+  MCP that controls or watches equipment; `whats-on` stays what is planned in
+  a range. A status read has no time window: it is STANDING and the lint
+  refuses a `when` on it. An MCP with nothing to switch ships none.
 - **A canonical read gains `view: 'brief'`** — one line per item, ≤ 120
   chars, `title — <ISO date | no date> — <status>` (truncate the title, never
   the tail).
@@ -761,7 +765,7 @@ it('every served tool but the healthcheck is hinted per the contract', async () 
     expect(m.intent, t.name).toBe(EXPECTED[t.name]);
     if (m.canonical) {
       expect(t.annotations?.readOnlyHint, t.name).toBe(true);
-      expect(['whats-new', 'whats-due', 'whats-on']).toContain(m.intent);
+      expect(['whats-new', 'whats-due', 'whats-on', 'whats-status']).toContain(m.intent);
       expect(t.inputSchema.properties, t.name).toHaveProperty('view');
     }
     if (m.subject) expect(t.inputSchema.properties, t.name).toHaveProperty(m.subject);
