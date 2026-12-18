@@ -723,6 +723,12 @@ never values. The rules a reviewer holds:
 - **A canonical read requires no argument the host cannot fill.** It fills the
   `when` pair, `subject` and `view: 'brief'`, nothing else; any other required
   argument makes the read fail on every ask. Give it a default.
+- **A canonical read with a `subject` is called CONCURRENTLY.** The host calls
+  it once per subject label at the same moment, for up to three intents in one
+  turn. So those calls must share one sign-in (`singleFlight`, or the session
+  cache), must not repeat subject discovery per call, and must hold upstream
+  concurrency or pace to what the upstream allows (`createThrottle`;
+  iaqualink-mcp `src/client.ts` is the example).
 - **`subject` only where the MCP has a LISTABLE set** (children, properties,
   systems, accounts). The subject argument then publishes the LABELS as a
   JSON Schema `enum` built at start from what the MCP can list: bounded
