@@ -111,6 +111,15 @@ describe('renderSkillSection', () => {
     expect(out).not.toMatch(/Nothing here answers[^\n]*what's on/);
   });
 
+  it("context-groups: a whats-status read answers what's on now, and its absence is not reported", () => {
+    const render = (mint: Record<string, unknown>) =>
+      renderSkillSection('context-groups', { ...ctx, tools: [{ name: 'acme_status', _meta: { mint: { domain: 'home', ...mint } } }] });
+    expect(render({ intent: 'whats-status', canonical: true })).toContain("`acme_status` answers **what's on now**.");
+    expect(render({ intent: 'whats-status' })).toContain("No canonical read for **what's on now**");
+    // Most MCPs control nothing that can be on or off, so a missing status read is no gap.
+    expect(render({ intent: 'lookup' })).toContain("- Nothing here answers **what's new** or **what's due** or **what's on**.\n");
+  });
+
   it('confirm and untrusted are built from the same constants the code uses', () => {
     const confirm = renderSkillSection('confirm', ctx);
     expect(confirm).toContain(CONFIRM_FLOW_SENTENCE);

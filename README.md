@@ -1826,11 +1826,11 @@ server.registerTool('x_list_events', {
 expect(validateMintHint(tool._meta?.mint, { inputProperties: tool.inputSchema.properties, readOnly: tool.annotations?.readOnlyHint === true })).toEqual([]);
 ```
 
-- **`MINT_DOMAINS`** / `MintDomain`, **`MINT_INTENTS`** / `MintIntent`, **`MINT_READ_INTENTS`** / `MintReadIntent` (the only intents `canonical` means anything on), **`MINT_HINT_KEYS`**, **`MAX_MINT_ALIASES`** (8), **`MAX_MINT_ALIAS_LENGTH`** (40).
+- **`MINT_DOMAINS`** / `MintDomain`, **`MINT_INTENTS`** / `MintIntent`, **`MINT_READ_INTENTS`** / `MintReadIntent` (the only intents `canonical` means anything on: `whats-new`, `whats-due`, `whats-on`, and `whats-status` — what is on or off now), **`MINT_HINT_KEYS`**, **`MAX_MINT_ALIASES`** (8), **`MAX_MINT_ALIAS_LENGTH`** (40).
 - **`MintHint<D>`**, `MintWhen`, `MintHintExtra`, **`MintMeta<D>`** (`{ mint: MintHint<D> }`, a type alias so it fits the SDK's `_meta`).
 - **`mintMeta(domain)`** → `(intent, extra?) => { mint }`: keys in contract order, `undefined` extras omitted, `when`/`aliases` copied. Does not validate.
 - **`withMintMeta(existing, hint)`** — `existing` `_meta` plus the `mint` key (replaced outright); never mutates.
-- **`validateMintHint(hint, { inputProperties?, readOnly? })`** → `string[]` of problems: non-object, unknown keys, missing/unknown `domain`/`intent`, `canonical` not `true` / not on a read intent / on a non-read-only tool, `subject`/`when` not non-empty argument names (or not in `inputProperties`), `aliases` empty, over 8, not 1–40 chars, or not lowercase. The host drops an invalid field silently, so this is where mistakes surface.
+- **`validateMintHint(hint, { inputProperties?, readOnly? })`** → `string[]` of problems: non-object, unknown keys, missing/unknown `domain`/`intent`, `canonical` not `true` / not on a read intent / on a non-read-only tool, `subject`/`when` not non-empty argument names (or not in `inputProperties`), any `when` on `whats-status` (it answers for now), `aliases` empty, over 8, not 1–40 chars, or not lowercase. The host drops an invalid field silently, so this is where mistakes surface.
 
 ### `zod` — schema atoms
 

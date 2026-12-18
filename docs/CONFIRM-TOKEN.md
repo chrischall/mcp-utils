@@ -427,6 +427,13 @@ The preview shown on both rails:
 `extra` may not set `action`, `method`, `path`, `willSend` or `willSendQuery`
 (throws). Query entries whose value is `undefined` are dropped first.
 
+Write the preview for the client that shows the least of it. Voice and card
+clients show the summary (`action`) and the top-level scalar fields first, and
+may shorten or skip `willSend`, `method` and `path`. So put what the person
+must check (recipient, message text, amount) in flat `preview` extras, the most
+important first, and keep the summary short, with the recipient before any free
+text.
+
 The binding object (one commitment for both rails):
 
 ```

@@ -33,11 +33,16 @@ export const MINT_DOMAINS = ['school', 'home', 'work', 'family', 'health', 'mone
 /** One canonical group. */
 export type MintDomain = (typeof MINT_DOMAINS)[number];
 
-/** The questions a tool answers (or the kind of change it makes), in the host's order. */
+/**
+ * The questions a tool answers (or the kind of change it makes), in the host's
+ * order. `whats-on` is what is planned in a range; `whats-status` is what is
+ * on or off right now, so it never takes a `when`.
+ */
 export const MINT_INTENTS = [
   'whats-new',
   'whats-due',
   'whats-on',
+  'whats-status',
   'lookup',
   'turn-on-off',
   'send',
@@ -48,7 +53,7 @@ export const MINT_INTENTS = [
 export type MintIntent = (typeof MINT_INTENTS)[number];
 
 /** The read intents a group's intent tool answers — the only intents `canonical` means anything on. */
-export const MINT_READ_INTENTS = ['whats-new', 'whats-due', 'whats-on'] as const;
+export const MINT_READ_INTENTS = ['whats-new', 'whats-due', 'whats-on', 'whats-status'] as const;
 /** One read intent. */
 export type MintReadIntent = (typeof MINT_READ_INTENTS)[number];
 
@@ -75,7 +80,7 @@ export type MintHint<D extends MintDomain = MintDomain> = {
   canonical?: true;
   /** The name of the argument that takes the person's subject (e.g. a child id). */
   subject?: string;
-  /** The names of the arguments taking a date range. */
+  /** The names of the arguments taking a date range. Never on `whats-status`, which answers for now. */
   when?: MintWhen;
   /** Words a person might use: lowercase, at most 8, each 1–40 chars. */
   aliases?: string[];
@@ -153,7 +158,8 @@ function isArgName(value: unknown): value is string {
  * `validateMintHint(t._meta?.mint, …)` equals `[]` is the only place the
  * mistake surfaces. Stricter than the host's projection where a field would
  * be pointless: `domain` and `intent` are required (a hint without them joins
- * no group), and an empty `aliases` array is reported.
+ * no group), an empty `aliases` array is reported, and so is a `when` on
+ * `whats-status`, which has no time window.
  */
 export function validateMintHint(hint: unknown, options: ValidateMintHintOptions = {}): string[] {
   if (!isPlainObject(hint)) return ['mint hint must be an object'];
@@ -197,7 +203,9 @@ export function validateMintHint(hint: unknown, options: ValidateMintHintOptions
 
   if ('subject' in hint) checkArg('subject', hint.subject);
 
-  if ('when' in hint) {
+  if ('when' in hint && hint.intent === 'whats-status') {
+    problems.push('when is not allowed on "whats-status": it answers for now and has no time window');
+  } else if ('when' in hint) {
     const when = hint.when;
     if (!isPlainObject(when)) problems.push('when must be { start, end } (argument names)');
     else {

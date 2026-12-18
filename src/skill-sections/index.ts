@@ -136,6 +136,7 @@ const INTENT_LABEL: Record<MintIntent, string> = {
   'whats-new': "what's new",
   'whats-due': "what's due",
   'whats-on': "what's on",
+  'whats-status': "what's on now",
   lookup: 'lookup',
   'turn-on-off': 'turn-on-off',
   send: 'send',
@@ -295,7 +296,8 @@ function renderContextGroups(ctx: SkillContext): string {
   }
   const uncovered = MINT_READ_INTENTS.filter((i) => !canonical.some((c) => c.intent === i));
   const servedLoosely = uncovered.filter((i) => hinted.some((h) => h.intent === i));
-  const missing = uncovered.filter((i) => !servedLoosely.includes(i));
+  // No status read is not a gap worth a line: most MCPs control nothing that can be on or off.
+  const missing = uncovered.filter((i) => !servedLoosely.includes(i) && i !== 'whats-status');
   const labels = (is: readonly MintIntent[]) => is.map((i) => `**${INTENT_LABEL[i]}**`).join(' or ');
   if (servedLoosely.length) {
     out.push(`- No canonical read for ${labels(servedLoosely)}: the tools listed under it below answer it, but none is the group's default.`);

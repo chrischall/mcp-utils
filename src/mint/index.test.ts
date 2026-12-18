@@ -30,13 +30,14 @@ describe('mint vocabulary', () => {
       'whats-new',
       'whats-due',
       'whats-on',
+      'whats-status',
       'lookup',
       'turn-on-off',
       'send',
       'change',
       'other',
     ]);
-    expect([...MINT_READ_INTENTS]).toEqual(['whats-new', 'whats-due', 'whats-on']);
+    expect([...MINT_READ_INTENTS]).toEqual(['whats-new', 'whats-due', 'whats-on', 'whats-status']);
     expect([...MINT_HINT_KEYS]).toEqual(['domain', 'intent', 'canonical', 'subject', 'when', 'aliases']);
     expect(MAX_MINT_ALIASES).toBe(8);
     expect(MAX_MINT_ALIAS_LENGTH).toBe(40);
@@ -47,9 +48,9 @@ describe('mint vocabulary', () => {
       'school' | 'home' | 'work' | 'family' | 'health' | 'money' | 'travel' | 'food'
     >();
     expectTypeOf<MintIntent>().toEqualTypeOf<
-      'whats-new' | 'whats-due' | 'whats-on' | 'lookup' | 'turn-on-off' | 'send' | 'change' | 'other'
+      'whats-new' | 'whats-due' | 'whats-on' | 'whats-status' | 'lookup' | 'turn-on-off' | 'send' | 'change' | 'other'
     >();
-    expectTypeOf<MintReadIntent>().toEqualTypeOf<'whats-new' | 'whats-due' | 'whats-on'>();
+    expectTypeOf<MintReadIntent>().toEqualTypeOf<'whats-new' | 'whats-due' | 'whats-on' | 'whats-status'>();
   });
 });
 
@@ -163,11 +164,11 @@ describe('validateMintHint', () => {
   it('requires a contract domain and intent', () => {
     expect(validateMintHint({})).toEqual([
       'domain is missing (one of school, home, work, family, health, money, travel, food)',
-      'intent is missing (one of whats-new, whats-due, whats-on, lookup, turn-on-off, send, change, other)',
+      'intent is missing (one of whats-new, whats-due, whats-on, whats-status, lookup, turn-on-off, send, change, other)',
     ]);
     expect(validateMintHint({ domain: 'garden', intent: 'teleport' })).toEqual([
       'domain "garden" is not one of school, home, work, family, health, money, travel, food',
-      'intent "teleport" is not one of whats-new, whats-due, whats-on, lookup, turn-on-off, send, change, other',
+      'intent "teleport" is not one of whats-new, whats-due, whats-on, whats-status, lookup, turn-on-off, send, change, other',
     ]);
   });
 
@@ -183,7 +184,7 @@ describe('validateMintHint', () => {
       'canonical must be true or absent',
     ]);
     expect(validateMintHint({ domain: 'home', intent: 'lookup', canonical: true })).toEqual([
-      'canonical is only meaningful on a read intent (whats-new, whats-due, whats-on), not "lookup"',
+      'canonical is only meaningful on a read intent (whats-new, whats-due, whats-on, whats-status), not "lookup"',
     ]);
   });
 
@@ -215,6 +216,19 @@ describe('validateMintHint', () => {
       'when.start must be a non-empty string (an argument name)',
       'when has unknown key "tz" (the host ignores it)',
     ]);
+  });
+
+  it('whats-status is canonical-capable, with a subject', () => {
+    const { mint } = mintMeta('home')('whats-status', { canonical: true, subject: 'system', aliases: ['hot tub'] });
+    expect(validateMintHint(mint, { readOnly: true, inputProperties: { system: {}, view: {} } })).toEqual([]);
+  });
+
+  it('refuses any when on whats-status, canonical or not, as one problem', () => {
+    const refusal = 'when is not allowed on "whats-status": it answers for now and has no time window';
+    const when = { start: 'from', end: 'to' };
+    expect(validateMintHint({ domain: 'home', intent: 'whats-status', canonical: true, when })).toEqual([refusal]);
+    expect(validateMintHint({ domain: 'home', intent: 'whats-status', when }, { inputProperties: {} })).toEqual([refusal]);
+    expect(validateMintHint({ domain: 'home', intent: 'whats-status', when: 'now' })).toEqual([refusal]);
   });
 
   it('subject and when must name real input properties when the caller passes them', () => {
@@ -253,7 +267,7 @@ describe('validateMintHint', () => {
 
   it('agrees with the host’s rule that a bad field is reported alone', () => {
     expect(validateMintHint({ domain: 'home', intent: 'teleport', aliases: ['ok'] })).toEqual([
-      'intent "teleport" is not one of whats-new, whats-due, whats-on, lookup, turn-on-off, send, change, other',
+      'intent "teleport" is not one of whats-new, whats-due, whats-on, whats-status, lookup, turn-on-off, send, change, other',
     ]);
   });
 });

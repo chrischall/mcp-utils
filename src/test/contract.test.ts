@@ -138,6 +138,18 @@ describe('mintHintReport', () => {
     expect(report.problems).toEqual(['whats-new: 2 canonical tools (x_a, x_b); at most one']);
   });
 
+  it('holds a whats-status read to the same rules, and refuses a when on it', () => {
+    const status = (name: string, extra: Record<string, unknown> = {}) =>
+      tool(name, { domain: 'home', intent: 'whats-status', canonical: true, ...extra });
+    expect(mintHintReport([status('x_status', { subject: 'id' })]).problems).toEqual([]);
+    expect(mintHintReport([status('x_a'), status('x_b')]).problems).toEqual([
+      'whats-status: 2 canonical tools (x_a, x_b); at most one',
+    ]);
+    expect(mintHintReport([status('x_status', { when: { start: 'from', end: 'to' } })]).problems).toEqual([
+      'x_status: when is not allowed on "whats-status": it answers for now and has no time window',
+    ]);
+  });
+
   it('honours exempt, requireOnEvery:false and a custom healthcheck name', () => {
     const report = mintHintReport([tool('a'), tool('b'), tool('probe')], {
       exempt: ['a'],
@@ -214,6 +226,14 @@ describe('canonicalReadProblems', () => {
     ]);
     expect(canonicalReadProblems([ranged], { x_due: 'standing' })).toEqual([
       'x_due: standing, but its hint declares when, so the host treats it as ranged',
+    ]);
+  });
+
+  it('a whats-status read is standing, never ranged', () => {
+    const status = canonical('x_status', { view: VIEW }, { intent: 'whats-status' });
+    expect(canonicalReadProblems([status], { x_status: 'standing' })).toEqual([]);
+    expect(canonicalReadProblems([status], { x_status: 'ranged' })).toEqual([
+      'x_status: ranged, but a whats-status read has no time window; record it as "standing"',
     ]);
   });
 

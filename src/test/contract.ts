@@ -222,7 +222,7 @@ function offeredValues(schema: unknown): unknown[] {
  *
  * 1. a recorded {@link CanonicalReadDecision};
  * 2. `ranged` ⇒ a `when` hint naming two different input properties;
- *    `standing` ⇒ no `when`;
+ *    `standing` ⇒ no `when`, and the only decision a `whats-status` read may take;
  * 3. a `view` enum that offers `brief`;
  * 4. no REQUIRED argument the host cannot fill — it fills the `when` pair,
  *    `subject` and `view`, and nothing else, so any other one makes the read
@@ -237,7 +237,7 @@ export function canonicalReadProblems(
   const problems: string[] = [];
   const canonical = new Set<string>();
   for (const tool of tools) {
-    const hint = tool._meta?.mint as { canonical?: unknown; subject?: unknown; when?: unknown } | null | undefined;
+    const hint = tool._meta?.mint as { intent?: unknown; canonical?: unknown; subject?: unknown; when?: unknown } | null | undefined;
     if (hint?.canonical !== true) continue;
     canonical.add(tool.name);
     const properties = tool.inputSchema?.properties ?? {};
@@ -245,7 +245,9 @@ export function canonicalReadProblems(
     const isInput = (name: unknown) => typeof name === 'string' && Object.hasOwn(properties, name);
 
     const decision = decisions[tool.name];
-    if (decision === 'ranged') {
+    if (decision === 'ranged' && hint.intent === 'whats-status') {
+      problems.push(`${tool.name}: ranged, but a whats-status read has no time window; record it as "standing"`);
+    } else if (decision === 'ranged') {
       if (!isInput(when?.start) || !isInput(when?.end) || when?.start === when?.end) {
         problems.push(`${tool.name}: ranged, but its hint has no when { start, end } naming two input arguments`);
       }
