@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.15.0](https://github.com/chrischall/mcp-utils/compare/v3.14.0...v3.15.0) (2026-12-18)
+
+
+### Features
+
+* **response:** writeResult, and date-window helpers for brief reads ([#477](https://github.com/chrischall/mcp-utils/issues/477)) ([2f8c394](https://github.com/chrischall/mcp-utils/commit/2f8c394a36ff21373c434474bdefb1fe240092e3))
+
 ## [3.14.0](https://github.com/chrischall/mcp-utils/compare/v3.13.2...v3.14.0) (2026-12-15)
 
 
