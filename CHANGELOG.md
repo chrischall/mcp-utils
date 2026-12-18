@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.16.0](https://github.com/chrischall/mcp-utils/compare/v3.15.0...v3.16.0) (2026-12-18)
+
+
+### Features
+
+* **mint:** add whats-status, the read intent for what is on or off now ([#479](https://github.com/chrischall/mcp-utils/issues/479)) ([d74040e](https://github.com/chrischall/mcp-utils/commit/d74040e6f236bd97293b5f2997ffda32bf9f5396))
+
 ## [3.15.0](https://github.com/chrischall/mcp-utils/compare/v3.14.0...v3.15.0) (2026-12-18)
 
 
