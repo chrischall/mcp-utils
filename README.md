@@ -1805,8 +1805,8 @@ replaces took 27 s on 54 KB); the `id` match is exact, and a body over
 
 The hints an mcp-host-hosted MCP publishes on each tool (`_meta.mint`): which
 canonical group the tool belongs to, which question it answers, whether it is
-the group's canonical read for that question, and the names of its subject and
-date-range arguments. The vocabulary is mcp-host's contract
+the group's canonical read for that question, the names of its subject and
+date-range arguments, and how a plain device is switched. The vocabulary is mcp-host's contract
 (`packages/core/src/mint-hints.ts`), restated once here so fleet repos stop
 copying it into `src/tools/hints.ts`. In the core barrel and on `/mint`.
 
@@ -1814,6 +1814,7 @@ copying it into `src/tools/hints.ts`. In the core barrel and on `/mint`.
 import { mintMeta, validateMintHint } from '@chrischall/mcp-utils/mint';
 
 export const familyMeta = mintMeta('family');
+export const homeMeta = mintMeta('home');
 
 server.registerTool('x_list_events', {
   description: '…',
@@ -1822,15 +1823,20 @@ server.registerTool('x_list_events', {
   _meta: familyMeta('whats-on', { canonical: true, when: { start: 'startDate', end: 'endDate' }, aliases: ['calendar'] }),
 }, handler);
 
+// a write that turns a plain device on or off (gated: it takes a confirmToken)
+homeMeta('turn-on-off', { switch: { target: 'device', state: 'on' } });                                       // on: boolean
+homeMeta('turn-on-off', { switch: { target: 'device', state: 'action', on: 'turnOn', off: 'turnOff' } });     // action: enum
+
 // in a hints test, over tools/list:
 expect(validateMintHint(tool._meta?.mint, { inputProperties: tool.inputSchema.properties, readOnly: tool.annotations?.readOnlyHint === true })).toEqual([]);
 ```
 
 - **`MINT_DOMAINS`** / `MintDomain`, **`MINT_INTENTS`** / `MintIntent`, **`MINT_READ_INTENTS`** / `MintReadIntent` (the only intents `canonical` means anything on: `whats-new`, `whats-due`, `whats-on`, and `whats-status` — what is on or off now), **`MINT_HINT_KEYS`**, **`MAX_MINT_ALIASES`** (8), **`MAX_MINT_ALIAS_LENGTH`** (40).
-- **`MintHint<D>`**, `MintWhen`, `MintHintExtra`, **`MintMeta<D>`** (`{ mint: MintHint<D> }`, a type alias so it fits the SDK's `_meta`).
-- **`mintMeta(domain)`** → `(intent, extra?) => { mint }`: keys in contract order, `undefined` extras omitted, `when`/`aliases` copied. Does not validate.
+- **`switch`** (`MintSwitch`, `{ target, state, on?, off? }`) — an author's opt-in on a `turn-on-off` write that lets the host offer the switch and build the call. `target` and `state` are argument NAMES (the device, and on or off); `on`/`off` are the state argument's VALUES, given only when it is an enum of strings. **Never put it on a lock, a garage door, an alarm, a car door or a set-point** (a temperature, a brightness): it is only for something harmless that the same call reverses, such as a light, a plug or a pump. A tool that also takes one of those publishes only the plain devices as the target's values, or carries no `switch`. The host offers it only on a tool with a `confirmToken` argument. No check can tell a lock from a lamp, so this rule is the author's.
+- **`MintHint<D>`**, `MintWhen`, `MintSwitch`, `MintHintExtra`, **`MintMeta<D>`** (`{ mint: MintHint<D> }`, a type alias so it fits the SDK's `_meta`).
+- **`mintMeta(domain)`** → `(intent, extra?) => { mint }`: keys in contract order, `undefined` extras omitted, `when`/`aliases`/`switch` copied. Does not validate.
 - **`withMintMeta(existing, hint)`** — `existing` `_meta` plus the `mint` key (replaced outright); never mutates.
-- **`validateMintHint(hint, { inputProperties?, readOnly? })`** → `string[]` of problems: non-object, unknown keys, missing/unknown `domain`/`intent`, `canonical` not `true` / not on a read intent / on a non-read-only tool, `subject`/`when` not non-empty argument names (or not in `inputProperties`), any `when` on `whats-status` (it answers for now), `aliases` empty, over 8, not 1–40 chars, or not lowercase. The host drops an invalid field silently, so this is where mistakes surface.
+- **`validateMintHint(hint, { inputProperties?, readOnly? })`** → `string[]` of problems: non-object, unknown keys, missing/unknown `domain`/`intent`, `canonical` not `true` / not on a read intent / on a non-read-only tool, `subject`/`when` not non-empty argument names (or not in `inputProperties`), any `when` on `whats-status` (it answers for now), `aliases` empty, over 8, not 1–40 chars, or not lowercase, and a `switch` on another intent or a read-only tool, whose `target`/`state` are not two different argument names, whose `on`/`off` are lone, empty, equal, missing for an enum state (or not in it) or present for a boolean one, or on a tool with no `confirmToken`. The host drops an invalid field silently, so this is where mistakes surface.
 
 ### `zod` — schema atoms
 

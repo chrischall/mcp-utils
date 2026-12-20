@@ -689,7 +689,8 @@ For reference:
   canonical?: true,              // only on a read with readOnlyHint: true
   subject?: string,              // argument name taking the person's subject
   when?: { start: string; end: string },   // argument names for the range; never on whats-status
-  aliases?: string[] }           // ≤ 8, each ≤ 40 chars, lowercase
+  aliases?: string[],            // ≤ 8, each ≤ 40 chars, lowercase
+  switch?: { target: string; state: string; on?: string; off?: string } }  // only on a gated turn-on-off write
 ```
 
 `subject` and `when` are THIS tool's argument NAMES (the host fills them),
@@ -740,6 +741,19 @@ never values. The rules a reviewer holds:
   carry their id in the label. No listable subjects → no `subject`.
 - **`aliases` are the words a person says** ("hot tub", "homework"), ≤ 8,
   lowercase — not tool names, not the description again.
+- **`switch` is for a plain device the same call turns back: a light, a plug, a
+  pump.** It names the arguments that take the device (`target`) and on or off
+  (`state`), so the host can offer the switch and build the call:
+  `{ target: 'device', state: 'on' }` for a boolean, and for an enum also its
+  two values, `{ target: 'device', state: 'action', on: 'turnOn', off: 'turnOff' }`.
+  **Locks, garage doors, alarms, car doors and set-points (a temperature, a
+  brightness) must NOT carry it**, even where their intent is `turn-on-off`. A
+  tool that takes both kinds publishes only the plain devices as the target's
+  enum, or carries no `switch`; nothing checks that for you. Only on
+  `turn-on-off`, never on a read, and the tool takes a `confirmToken` (the host
+  offers it only then). Publish the target as an enum of labels, on the same
+  terms as `subject` above, and leave every argument the host cannot fill
+  (anything but `subject`, `target`, `state` and `confirmToken`) optional.
 
 Read before writing one (fetch `origin/main`): canvas-parent-mcp
 `src/tools/_shared.ts` (`schoolMeta`) + `tests/tools/mint-hints.test.ts`
