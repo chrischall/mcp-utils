@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.0](https://github.com/chrischall/mcp-utils/compare/v3.16.0...v3.17.0) (2026-12-20)
+
+
+### Features
+
+* **mint:** declare which tool switches a device on or off ([#481](https://github.com/chrischall/mcp-utils/issues/481)) ([ba7d445](https://github.com/chrischall/mcp-utils/commit/ba7d445993edcb9e4d3a10dc288bb1cea5419b44))
+
 ## [3.16.0](https://github.com/chrischall/mcp-utils/compare/v3.15.0...v3.16.0) (2026-12-18)
 
 
