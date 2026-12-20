@@ -394,6 +394,14 @@ describe('validateMintHint', () => {
         'switch needs a confirmToken argument on the tool — the host offers a switch only where the write previews first',
       ]);
     });
+
+    it('never names confirmToken as its target or state: the host fills that one itself', () => {
+      const fills = (key: string) => `switch.${key} must not be confirmToken — the host fills that argument itself`;
+      expect(validateMintHint(hint({ target: 'confirmToken', state: 'on' }), { inputProperties: boolProps })).toEqual([
+        fills('target'),
+      ]);
+      expect(validateMintHint(hint({ target: 'device', state: 'confirmToken' }))).toEqual([fills('state')]);
+    });
   });
 
   it('agrees with the host’s rule that a bad field is reported alone', () => {

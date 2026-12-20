@@ -298,6 +298,11 @@ export function validateMintHint(hint: unknown, options: ValidateMintHintOptions
       if (isArgName(sw.target) && sw.target === sw.state) {
         problems.push('switch.target and switch.state must name two different arguments');
       }
+      for (const key of ['target', 'state'] as const) {
+        if (sw[key] === 'confirmToken') {
+          problems.push(`switch.${key} must not be confirmToken — the host fills that argument itself`);
+        }
+      }
 
       const { on, off } = sw;
       const given = [on, off].filter((v) => v !== undefined).length;
