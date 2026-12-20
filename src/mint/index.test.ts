@@ -402,6 +402,15 @@ describe('validateMintHint', () => {
       ]);
       expect(validateMintHint(hint({ target: 'device', state: 'confirmToken' }))).toEqual([fills('state')]);
     });
+
+    it('never names the subject argument as its target or state: the host fills each argument once', () => {
+      expect(validateMintHint(hint(BOOL, { subject: 'on' }), { readOnly: false, inputProperties: boolProps })).toEqual([
+        'switch.state "on" is also the subject: the host fills each argument once',
+      ]);
+      expect(validateMintHint(hint(ENUM, { subject: 'device' }), { readOnly: false, inputProperties: enumProps })).toEqual([
+        'switch.target "device" is also the subject: the host fills each argument once',
+      ]);
+    });
   });
 
   it('agrees with the host’s rule that a bad field is reported alone', () => {

@@ -81,9 +81,10 @@ export type MintWhen = { start: string; end: string };
  * light, a plug, a pump. NEVER put it on a tool that works a lock, a garage
  * door, an alarm or a car door, nor on a set-point (a temperature, a
  * brightness): those keep `turn-on-off` or `change` with no `switch`, and the
- * host does not offer them. A tool that takes both kinds of device publishes
- * only the plain ones as the target's values, or carries no `switch`. No check
- * can tell a lock from a lamp, so this one is on the author.
+ * host does not offer them. The target's enum holds every plain device and no
+ * other (a tool that takes both kinds lists only the plain ones); a tool that
+ * cannot build that list publishes no enum and no `switch` for that run. No
+ * check can tell a lock from a lamp, so this one is on the author.
  */
 export type MintSwitch = { target: string; state: string; on?: string; off?: string };
 
@@ -205,8 +206,10 @@ function stateValues(schema: unknown): { boolean: boolean; strings: string[] } {
  * be pointless: `domain` and `intent` are required (a hint without them joins
  * no group), an empty `aliases` array is reported, and so is a `when` on
  * `whats-status`, which has no time window. A `switch` the host could not use
- * is reported too: on another intent or a read, or (given `inputProperties`)
- * with on/off values its state argument does not take, or no `confirmToken`.
+ * is reported too: on another intent or a read, naming `confirmToken` or the
+ * subject's argument as its target or state (the host fills each argument
+ * once), or (given `inputProperties`) with on/off values its state argument
+ * does not take, or no `confirmToken`.
  */
 export function validateMintHint(hint: unknown, options: ValidateMintHintOptions = {}): string[] {
   if (!isPlainObject(hint)) return ['mint hint must be an object'];
@@ -301,6 +304,9 @@ export function validateMintHint(hint: unknown, options: ValidateMintHintOptions
       for (const key of ['target', 'state'] as const) {
         if (sw[key] === 'confirmToken') {
           problems.push(`switch.${key} must not be confirmToken — the host fills that argument itself`);
+        }
+        if (isArgName(sw[key]) && isArgName(hint.subject) && sw[key] === hint.subject) {
+          problems.push(`switch.${key} ${JSON.stringify(sw[key])} is also the subject: the host fills each argument once`);
         }
       }
 

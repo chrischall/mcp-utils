@@ -747,13 +747,19 @@ never values. The rules a reviewer holds:
   `{ target: 'device', state: 'on' }` for a boolean, and for an enum also its
   two values, `{ target: 'device', state: 'action', on: 'turnOn', off: 'turnOff' }`.
   **Locks, garage doors, alarms, car doors and set-points (a temperature, a
-  brightness) must NOT carry it**, even where their intent is `turn-on-off`. A
-  tool that takes both kinds publishes only the plain devices as the target's
-  enum, or carries no `switch`; nothing checks that for you. Only on
-  `turn-on-off`, never on a read, and the tool takes a `confirmToken` (the host
-  offers it only then). Publish the target as an enum of labels, on the same
-  terms as `subject` above, and leave every argument the host cannot fill
-  (anything but `subject`, `target`, `state` and `confirmToken`) optional.
+  brightness) must NOT carry it**, even where their intent is `turn-on-off`.
+  Only on `turn-on-off`, never on a read, and the tool takes a `confirmToken`
+  (the host offers it only then). Publish the target as an enum of labels,
+  built at start like `subject`'s above. That enum holds every plain device the
+  tool can switch: it is complete for that set, never partial because a listing
+  failed. Leaving the locks and the other devices above out of it is intended,
+  so a tool that takes both kinds lists only the plain ones. If the list cannot
+  be built, publish no enum AND leave `switch` off that tool for that run — a
+  free-string target would let the host switch any device, a lock included.
+  Nothing checks the enum for you. `target` and `state` never name
+  `confirmToken` or the `subject` argument (the host fills each argument once),
+  and leave every argument the host cannot fill (anything but `subject`,
+  `target`, `state` and `confirmToken`) optional.
 
 Read before writing one (fetch `origin/main`): canvas-parent-mcp
 `src/tools/_shared.ts` (`schoolMeta`) + `tests/tools/mint-hints.test.ts`
