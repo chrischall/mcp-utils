@@ -17,6 +17,7 @@ import {
   type MintIntent,
   type MintMeta,
   type MintReadIntent,
+  type MintSwitch,
 } from './index.js';
 import * as root from '../index.js';
 
@@ -38,7 +39,7 @@ describe('mint vocabulary', () => {
       'other',
     ]);
     expect([...MINT_READ_INTENTS]).toEqual(['whats-new', 'whats-due', 'whats-on', 'whats-status']);
-    expect([...MINT_HINT_KEYS]).toEqual(['domain', 'intent', 'canonical', 'subject', 'when', 'aliases']);
+    expect([...MINT_HINT_KEYS]).toEqual(['domain', 'intent', 'canonical', 'subject', 'when', 'aliases', 'switch']);
     expect(MAX_MINT_ALIASES).toBe(8);
     expect(MAX_MINT_ALIAS_LENGTH).toBe(40);
   });
@@ -94,6 +95,22 @@ describe('mintMeta', () => {
     meta.mint.when!.start = 'y';
     expect(ALIASES).toEqual(['saved homes']);
     expect(WHEN).toEqual({ start: 'since', end: 'until' });
+  });
+
+  it('carries switch after the other keys, as a copy without undefined or extra fields', () => {
+    const SWITCH = { target: 'device', state: 'action', on: 'turnOn', off: 'turnOff' };
+    const meta = mintMeta('home')('turn-on-off', { switch: SWITCH, aliases: ['lights'] });
+    expect(Object.keys(meta.mint)).toEqual(['domain', 'intent', 'aliases', 'switch']);
+    expect(meta.mint.switch).toEqual(SWITCH);
+    meta.mint.switch!.target = 'x';
+    expect(SWITCH.target).toBe('device');
+
+    const bool = mintMeta('home')('turn-on-off', { switch: { target: 'device', state: 'on', on: undefined, off: undefined } });
+    expect(Object.keys(bool.mint.switch!)).toEqual(['target', 'state']);
+    expect(Object.keys(mintMeta('home')('turn-on-off', { switch: undefined }).mint)).toEqual(['domain', 'intent']);
+    expectTypeOf(bool.mint.switch).toEqualTypeOf<MintSwitch | undefined>();
+    // @ts-expect-error — a switch names its state argument too
+    mintMeta('home')('turn-on-off', { switch: { target: 'device' } });
   });
 
   it('types the domain narrowly and fits the SDK’s _meta: Record<string, unknown>', () => {
@@ -263,6 +280,137 @@ describe('validateMintHint', () => {
       `alias "${'x'.repeat(41)}" must be 1–40 characters`,
       'aliases[3] must be a string',
     ]);
+  });
+
+  describe('switch', () => {
+    const hint = (sw: unknown, extra: Record<string, unknown> = {}) => ({
+      domain: 'home',
+      intent: 'turn-on-off',
+      switch: sw,
+      ...extra,
+    });
+    const BOOL = { target: 'device', state: 'on' };
+    const ENUM = { target: 'device', state: 'action', on: 'turnOn', off: 'turnOff' };
+    const device = { type: 'string', enum: ['Hot tub', 'Porch light'] };
+    const confirmToken = { type: 'string' };
+    const boolProps = { device, on: { type: 'boolean' }, confirmToken };
+    const enumProps = { device, action: { type: 'string', enum: ['turnOn', 'turnOff', 'toggle'] }, confirmToken };
+
+    it('accepts a boolean state and an enum state on a gated write', () => {
+      expect(validateMintHint(hint(BOOL), { readOnly: false, inputProperties: boolProps })).toEqual([]);
+      expect(validateMintHint(hint(ENUM), { readOnly: false, inputProperties: enumProps })).toEqual([]);
+      expect(validateMintHint(hint(BOOL))).toEqual([]);
+      expect(validateMintHint(hint(ENUM))).toEqual([]);
+    });
+
+    it('reads through a nullable state schema', () => {
+      const nullable = (s: unknown) => ({ anyOf: [s, { type: 'null' }] });
+      expect(validateMintHint(hint(BOOL), { inputProperties: { ...boolProps, on: nullable(boolProps.on) } })).toEqual([]);
+      expect(validateMintHint(hint(BOOL), { inputProperties: { ...boolProps, on: { type: ['boolean', 'null'] } } })).toEqual([]);
+      expect(
+        validateMintHint(hint(ENUM), { inputProperties: { ...enumProps, action: nullable(enumProps.action) } }),
+      ).toEqual([]);
+    });
+
+    it('is an object naming two different arguments, with no other key', () => {
+      for (const raw of ['device', null, ['device', 'on'], true]) {
+        expect(validateMintHint(hint(raw)), JSON.stringify(raw)).toEqual([
+          'switch must be { target, state, on?, off? } (argument names, and the two values of a state that is not a boolean)',
+        ]);
+      }
+      expect(validateMintHint(hint({ target: '' }))).toEqual([
+        'switch.target must be a non-empty string (an argument name)',
+        'switch.state must be a non-empty string (an argument name)',
+      ]);
+      expect(validateMintHint(hint({ target: 'on', state: 'on' }))).toEqual([
+        'switch.target and switch.state must name two different arguments',
+      ]);
+      expect(validateMintHint(hint({ ...BOOL, toggle: 'x' }))).toEqual([
+        'switch has unknown key "toggle" (the host ignores it)',
+      ]);
+    });
+
+    it('target and state must name real input properties when the caller passes them', () => {
+      expect(validateMintHint(hint({ target: 'name', state: 'power' }), { inputProperties: boolProps })).toEqual([
+        'switch.target "name" is not an input argument',
+        'switch.state "power" is not an input argument',
+      ]);
+    });
+
+    it('is refused as one problem on any intent but turn-on-off', () => {
+      for (const intent of ['whats-status', 'lookup', 'change']) {
+        expect(validateMintHint({ domain: 'home', intent, switch: { target: 1 } })).toEqual([
+          `switch is only allowed on "turn-on-off", not "${intent}"`,
+        ]);
+      }
+      // A missing or unknown intent is its own problem already.
+      expect(validateMintHint({ domain: 'home', intent: 'teleport', switch: BOOL })).toHaveLength(1);
+    });
+
+    it('is refused on a read-only tool', () => {
+      expect(validateMintHint(hint(BOOL), { readOnly: true, inputProperties: boolProps })).toEqual([
+        'switch is not allowed with readOnlyHint: true — turning something on or off is a write',
+      ]);
+    });
+
+    it('on and off come together, are non-empty strings, and differ', () => {
+      const together = 'switch.on and switch.off come together: give both or neither';
+      expect(validateMintHint(hint({ ...BOOL, on: 'turnOn' }))).toEqual([together]);
+      expect(validateMintHint(hint({ ...BOOL, off: 'turnOff' }))).toEqual([together]);
+      expect(validateMintHint(hint({ ...ENUM, on: '', off: true }))).toEqual([
+        'switch.on must be a non-empty string (a value of the state argument)',
+        'switch.off must be a non-empty string (a value of the state argument)',
+      ]);
+      expect(validateMintHint(hint({ ...ENUM, off: 'turnOn' }))).toEqual(['switch.on and switch.off must differ']);
+    });
+
+    it('a boolean state takes no on/off', () => {
+      const props = { ...boolProps, action: { type: 'boolean' } };
+      expect(validateMintHint(hint(ENUM), { inputProperties: props })).toEqual([
+        'switch.state "action" is a boolean, so switch.on and switch.off must be absent',
+      ]);
+    });
+
+    it('an enum state requires on/off, and both must be in it', () => {
+      const bare = { target: 'device', state: 'action' };
+      expect(validateMintHint(hint(bare), { inputProperties: enumProps })).toEqual([
+        'switch.state "action" is an enum of strings, so switch.on and switch.off are required',
+      ]);
+      expect(validateMintHint(hint({ ...bare, on: 'on', off: 'turnOff' }), { inputProperties: enumProps })).toEqual([
+        'switch.on "on" is not one of the values of "action" (turnOn, turnOff, toggle)',
+      ]);
+    });
+
+    it('refuses a state whose schema is neither a boolean nor an enum of strings', () => {
+      for (const action of [{ type: 'string' }, { type: 'number' }, {}]) {
+        expect(validateMintHint(hint(ENUM), { inputProperties: { ...enumProps, action } })).toEqual([
+          'switch.state "action" must be a boolean or an enum of strings',
+        ]);
+      }
+    });
+
+    it('needs a confirmToken argument', () => {
+      expect(validateMintHint(hint(BOOL), { inputProperties: { device, on: { type: 'boolean' } } })).toEqual([
+        'switch needs a confirmToken argument on the tool — the host offers a switch only where the write previews first',
+      ]);
+    });
+
+    it('never names confirmToken as its target or state: the host fills that one itself', () => {
+      const fills = (key: string) => `switch.${key} must not be confirmToken — the host fills that argument itself`;
+      expect(validateMintHint(hint({ target: 'confirmToken', state: 'on' }), { inputProperties: boolProps })).toEqual([
+        fills('target'),
+      ]);
+      expect(validateMintHint(hint({ target: 'device', state: 'confirmToken' }))).toEqual([fills('state')]);
+    });
+
+    it('never names the subject argument as its target or state: the host fills each argument once', () => {
+      expect(validateMintHint(hint(BOOL, { subject: 'on' }), { readOnly: false, inputProperties: boolProps })).toEqual([
+        'switch.state "on" is also the subject: the host fills each argument once',
+      ]);
+      expect(validateMintHint(hint(ENUM, { subject: 'device' }), { readOnly: false, inputProperties: enumProps })).toEqual([
+        'switch.target "device" is also the subject: the host fills each argument once',
+      ]);
+    });
   });
 
   it('agrees with the host’s rule that a bad field is reported alone', () => {

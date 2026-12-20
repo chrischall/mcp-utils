@@ -150,6 +150,19 @@ describe('mintHintReport', () => {
     ]);
   });
 
+  it('checks a switch against the served schema', () => {
+    const light = (properties: Record<string, unknown>) =>
+      tool('x_set_light', { domain: 'home', intent: 'turn-on-off', switch: { target: 'light', state: 'on' } }, {
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+        inputSchema: { type: 'object', properties },
+      });
+    const args = { light: { type: 'string' }, on: { type: 'boolean' } };
+    expect(mintHintReport([light({ ...args, confirmToken: { type: 'string' } })]).problems).toEqual([]);
+    expect(mintHintReport([light(args)]).problems).toEqual([
+      'x_set_light: switch needs a confirmToken argument on the tool — the host offers a switch only where the write previews first',
+    ]);
+  });
+
   it('honours exempt, requireOnEvery:false and a custom healthcheck name', () => {
     const report = mintHintReport([tool('a'), tool('b'), tool('probe')], {
       exempt: ['a'],

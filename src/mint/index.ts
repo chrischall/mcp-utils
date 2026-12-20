@@ -4,8 +4,10 @@
  *
  * The hints are bookkeeping: which canonical group a tool belongs to
  * (`domain`), which question it answers (`intent`), whether it is the one
- * read an intent tool may call for that intent (`canonical`), and the NAMES
- * of the tool's own subject and date-range arguments (`subject`, `when`).
+ * read an intent tool may call for that intent (`canonical`), the NAMES
+ * of the tool's own subject and date-range arguments (`subject`, `when`), and,
+ * on a write that turns a plain device on or off, the names of its device and
+ * on/off arguments (`switch`).
  * They never widen what a tool may do. To any other client they are inert: one
  * extra `_meta` key.
  *
@@ -20,7 +22,7 @@
  * The vocabulary matches mcp-host EXACTLY — `packages/core/src/mint-hints.ts`
  * (`MINT_HINT_DOMAINS`, `MINT_HINT_INTENTS`, `mintHintSchema`: aliases ≤ 8,
  * each 1–40 chars and lowercase; `canonical` is `true` or absent; `when` is
- * `{ start, end }`) and `packages/gateway/src/intent-tools.ts` (`READ_INTENTS`;
+ * `{ start, end }`; `switch` is `{ target, state, on?, off? }`) and `packages/gateway/src/intent-tools.ts` (`READ_INTENTS`;
  * a canonical read also needs `readOnlyHint: true`). Change both sides
  * together, never one.
  *
@@ -58,7 +60,7 @@ export const MINT_READ_INTENTS = ['whats-new', 'whats-due', 'whats-on', 'whats-s
 export type MintReadIntent = (typeof MINT_READ_INTENTS)[number];
 
 /** Every key the host copies out of `_meta.mint`, in contract order; any other key is dropped. */
-export const MINT_HINT_KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'] as const;
+export const MINT_HINT_KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases', 'switch'] as const;
 
 /** At most this many aliases (host `MAX_MINT_HINT_ALIASES`). */
 export const MAX_MINT_ALIASES = 8;
@@ -69,8 +71,26 @@ export const MAX_MINT_ALIAS_LENGTH = 40;
 export type MintWhen = { start: string; end: string };
 
 /**
- * One tool's `_meta.mint`. `subject` and `when` name THIS tool's own input
- * arguments (the host fills them), never values. A type alias, not an
+ * How a `turn-on-off` write is called to switch one device, so a host can offer
+ * the switch and build the call itself. `target` and `state` are the NAMES of
+ * the arguments taking the device and whether it should be on. A boolean state
+ * needs no more (`true` is on); one that is an enum of strings also gives the
+ * VALUES meaning on and off (`turnOn` / `turnOff`).
+ *
+ * An author's opt-in, for something harmless and reversible by the same call: a
+ * light, a plug, a pump. NEVER put it on a tool that works a lock, a garage
+ * door, an alarm or a car door, nor on a set-point (a temperature, a
+ * brightness): those keep `turn-on-off` or `change` with no `switch`, and the
+ * host does not offer them. The target's enum holds every plain device and no
+ * other (a tool that takes both kinds lists only the plain ones); a tool that
+ * cannot build that list publishes no enum and no `switch` for that run. No
+ * check can tell a lock from a lamp, so this one is on the author.
+ */
+export type MintSwitch = { target: string; state: string; on?: string; off?: string };
+
+/**
+ * One tool's `_meta.mint`. `subject`, `when` and `switch` name THIS tool's own
+ * input arguments (the host fills them), never a person's or a device's name. A type alias, not an
  * interface, so it fits the SDK's `_meta: Record<string, unknown>`.
  */
 export type MintHint<D extends MintDomain = MintDomain> = {
@@ -84,6 +104,8 @@ export type MintHint<D extends MintDomain = MintDomain> = {
   when?: MintWhen;
   /** Words a person might use: lowercase, at most 8, each 1–40 chars. */
   aliases?: string[];
+  /** The arguments that switch a plain device. Only on a gated `turn-on-off` write; see {@link MintSwitch}. */
+  switch?: MintSwitch;
 };
 
 /** The optional fields of a hint — what a `mintMeta` builder takes after the intent. */
@@ -108,8 +130,8 @@ export type MintMetaBuilder<D extends MintDomain> = (
  * ```
  *
  * Keys come out in contract order; an extra passed as `undefined` is omitted
- * (never an `undefined` key); `when` and `aliases` are copied, so a shared
- * alias constant cannot be mutated through a hint. It does not validate —
+ * (never an `undefined` key); `when`, `aliases` and `switch` are copied, so a
+ * shared constant cannot be mutated through a hint. It does not validate —
  * run {@link validateMintHint} in a test over `tools/list`.
  */
 export function mintMeta<D extends MintDomain>(domain: D): MintMetaBuilder<D> {
@@ -119,6 +141,10 @@ export function mintMeta<D extends MintDomain>(domain: D): MintMetaBuilder<D> {
     if (extra.subject !== undefined) mint.subject = extra.subject;
     if (extra.when !== undefined) mint.when = { start: extra.when.start, end: extra.when.end };
     if (extra.aliases !== undefined) mint.aliases = [...extra.aliases];
+    if (extra.switch !== undefined) {
+      const { target, state, on, off } = extra.switch;
+      mint.switch = { target, state, ...(on !== undefined ? { on } : {}), ...(off !== undefined ? { off } : {}) };
+    }
     return { mint };
   };
 }
@@ -137,9 +163,13 @@ export function withMintMeta(
 
 /** What {@link validateMintHint} may check beyond the hint itself. */
 export interface ValidateMintHintOptions {
-  /** The tool's `inputSchema.properties`: `subject` and `when.*` must name one of them. */
+  /**
+   * The tool's `inputSchema.properties`: `subject`, `when.*`, `switch.target`
+   * and `switch.state` must name one of them, and a `switch` is checked against
+   * its state argument's schema and needs a `confirmToken` beside it.
+   */
   inputProperties?: Record<string, unknown>;
-  /** The tool's `annotations.readOnlyHint`: a canonical hint on a non-read-only tool is refused by the host. */
+  /** The tool's `annotations.readOnlyHint`: a canonical hint on a non-read-only tool is refused by the host, and a `switch` is never a read. */
   readOnly?: boolean;
 }
 
@@ -152,6 +182,22 @@ function isArgName(value: unknown): value is string {
 }
 
 /**
+ * What a state argument's JSON Schema takes: whether it accepts a boolean, and
+ * the strings its `enum` / `const` offers — `anyOf` / `oneOf` branches included,
+ * so a nullable argument reads as what it wraps.
+ */
+function stateValues(schema: unknown): { boolean: boolean; strings: string[] } {
+  if (!isPlainObject(schema)) return { boolean: false, strings: [] };
+  const types: unknown[] = Array.isArray(schema.type) ? schema.type : [schema.type];
+  const offered: unknown[] = [...(Array.isArray(schema.enum) ? schema.enum : []), ...('const' in schema ? [schema.const] : [])];
+  const branches = [schema.anyOf, schema.oneOf].flatMap((b) => (Array.isArray(b) ? b.map(stateValues) : []));
+  return {
+    boolean: types.includes('boolean') || offered.some((v) => typeof v === 'boolean') || branches.some((b) => b.boolean),
+    strings: [...offered.filter((v): v is string => typeof v === 'string'), ...branches.flatMap((b) => b.strings)],
+  };
+}
+
+/**
  * Every way `hint` (a tool's `_meta.mint` value) falls short of the host
  * contract, as human-readable lines; `[]` when it is valid. The host drops an
  * invalid field alone and silently, so a hint test asserting
@@ -159,7 +205,11 @@ function isArgName(value: unknown): value is string {
  * mistake surfaces. Stricter than the host's projection where a field would
  * be pointless: `domain` and `intent` are required (a hint without them joins
  * no group), an empty `aliases` array is reported, and so is a `when` on
- * `whats-status`, which has no time window.
+ * `whats-status`, which has no time window. A `switch` the host could not use
+ * is reported too: on another intent or a read, naming `confirmToken` or the
+ * subject's argument as its target or state (the host fills each argument
+ * once), or (given `inputProperties`) with on/off values its state argument
+ * does not take, or no `confirmToken`.
  */
 export function validateMintHint(hint: unknown, options: ValidateMintHintOptions = {}): string[] {
   if (!isPlainObject(hint)) return ['mint hint must be an object'];
@@ -231,6 +281,72 @@ export function validateMintHint(hint: unknown, options: ValidateMintHintOptions
           problems.push(`alias ${JSON.stringify(alias)} must be 1–${MAX_MINT_ALIAS_LENGTH} characters`);
         } else if (alias !== alias.toLowerCase()) problems.push(`alias ${JSON.stringify(alias)} must be lowercase`);
       });
+    }
+  }
+
+  if ('switch' in hint && intentValid && hint.intent !== 'turn-on-off') {
+    problems.push(`switch is only allowed on "turn-on-off", not ${JSON.stringify(hint.intent)}`);
+  } else if ('switch' in hint) {
+    const sw = hint.switch;
+    if (!isPlainObject(sw)) {
+      problems.push(
+        'switch must be { target, state, on?, off? } (argument names, and the two values of a state that is not a boolean)',
+      );
+    } else {
+      if (readOnly === true) {
+        problems.push('switch is not allowed with readOnlyHint: true — turning something on or off is a write');
+      }
+      checkArg('switch.target', sw.target);
+      checkArg('switch.state', sw.state);
+      if (isArgName(sw.target) && sw.target === sw.state) {
+        problems.push('switch.target and switch.state must name two different arguments');
+      }
+      for (const key of ['target', 'state'] as const) {
+        if (sw[key] === 'confirmToken') {
+          problems.push(`switch.${key} must not be confirmToken — the host fills that argument itself`);
+        }
+        if (isArgName(sw[key]) && isArgName(hint.subject) && sw[key] === hint.subject) {
+          problems.push(`switch.${key} ${JSON.stringify(sw[key])} is also the subject: the host fills each argument once`);
+        }
+      }
+
+      const { on, off } = sw;
+      const given = [on, off].filter((v) => v !== undefined).length;
+      if (given === 1) problems.push('switch.on and switch.off come together: give both or neither');
+      else if (given === 2) {
+        for (const [key, value] of [['on', on], ['off', off]] as const) {
+          if (!isArgName(value)) problems.push(`switch.${key} must be a non-empty string (a value of the state argument)`);
+        }
+        if (isArgName(on) && on === off) problems.push('switch.on and switch.off must differ');
+      }
+
+      if (inputProperties && isArgName(sw.state) && Object.hasOwn(inputProperties, sw.state)) {
+        const state = JSON.stringify(sw.state);
+        const takes = stateValues(inputProperties[sw.state]);
+        if (takes.boolean) {
+          if (given > 0) problems.push(`switch.state ${state} is a boolean, so switch.on and switch.off must be absent`);
+        } else if (takes.strings.length === 0) {
+          problems.push(`switch.state ${state} must be a boolean or an enum of strings`);
+        } else if (given === 0) {
+          problems.push(`switch.state ${state} is an enum of strings, so switch.on and switch.off are required`);
+        } else {
+          for (const [key, value] of [['on', on], ['off', off]] as const) {
+            if (isArgName(value) && !takes.strings.includes(value)) {
+              problems.push(`switch.${key} ${JSON.stringify(value)} is not one of the values of ${state} (${names(takes.strings)})`);
+            }
+          }
+        }
+      }
+      if (inputProperties && !Object.hasOwn(inputProperties, 'confirmToken')) {
+        problems.push(
+          'switch needs a confirmToken argument on the tool — the host offers a switch only where the write previews first',
+        );
+      }
+      for (const key of Object.keys(sw)) {
+        if (!['target', 'state', 'on', 'off'].includes(key)) {
+          problems.push(`switch has unknown key "${key}" (the host ignores it)`);
+        }
+      }
     }
   }
 
