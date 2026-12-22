@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.1](https://github.com/chrischall/mcp-utils/compare/v3.17.0...v3.17.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **server:** let a missing client capability reach the client as JSON-RPC -32021 ([#485](https://github.com/chrischall/mcp-utils/issues/485)) ([4d973ac](https://github.com/chrischall/mcp-utils/commit/4d973ac180ae847d14e3fd1db8b6edc0be2479c2))
+
 ## [3.17.0](https://github.com/chrischall/mcp-utils/compare/v3.16.0...v3.17.0) (2026-12-20)
 
 
