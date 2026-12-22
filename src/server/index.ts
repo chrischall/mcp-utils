@@ -161,12 +161,19 @@ export interface CreateMcpServerOptions<TDeps = unknown> {
  * boundary now redacts every tool's failure text. Redaction only, never
  * truncated, matching `errorResult`.
  *
- * The one exception is the SDK's `UrlElicitationRequired` protocol error:
- * the SDK deliberately lets that through as a JSON-RPC error the client acts
- * on (it opens the URL), so it is rethrown untouched.
+ * The exceptions are the protocol errors the SDK's own catch lets through as
+ * a JSON-RPC error, so they are rethrown untouched and the SDK decides:
+ * - `UrlElicitationRequired`: the client acts on it (it opens the URL).
+ * - `MissingRequiredClientCapability` (SDK 2.6.0, #3202): on a 2026-07-28
+ *   request it answers `-32021` with the capabilities the tool needs; on a
+ *   2025-era connection the SDK's catch still makes it an `isError` result.
+ *   Rethrowing leaves that per-era choice to the SDK. An SDK before 2.6.0
+ *   catches it like any other error and answers an `isError` result with its
+ *   message, which is SDK-written text, so nothing needs redacting.
  */
 function hintResultOrRethrow(err: unknown): CallToolResult {
   if (err instanceof ProtocolError && err.code === ProtocolErrorCode.UrlElicitationRequired) throw err;
+  if (err instanceof ProtocolError && err.code === ProtocolErrorCode.MissingRequiredClientCapability) throw err;
   if (err instanceof McpToolError && err.hint) {
     return errorResult(`${err.message}\n\nHint: ${err.hint}`);
   }

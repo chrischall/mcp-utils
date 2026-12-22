@@ -24,6 +24,7 @@
  *    shared by every instance the factory produces.
  */
 import { createServer } from 'node:net';
+import { MissingRequiredClientCapabilityError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { runMcp } from '../../dist/index.js';
 
@@ -75,6 +76,14 @@ await runMcp({
         { description: 'Echo a message back', inputSchema: z.object({ msg: z.string() }) },
         async ({ msg }) => ({ content: [{ type: 'text', text: `${d.greeting} ${msg} ${d.builtAt}` }] }),
       );
+      // A tool that needs a client capability the caller lacks, only when a
+      // test asks: registering it always would change the tool list the other
+      // tests assert.
+      if (process.env.FIXTURE_NEEDS_CAPABILITY) {
+        server.registerTool('needs_sampling', { description: 'Needs sampling' }, async () => {
+          throw new MissingRequiredClientCapabilityError({ requiredCapabilities: { sampling: {} } });
+        });
+      }
     },
   ],
 });

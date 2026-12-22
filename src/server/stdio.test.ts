@@ -164,6 +164,35 @@ describe('runMcp over real stdio', () => {
     expect(content[0]!.text).toMatch(/^hello world \d+$/);
   });
 
+  // SDK 2.6.0 (#3202): on a 2026-07-28 request, a tool that throws
+  // MissingRequiredClientCapabilityError answers tools/call with JSON-RPC
+  // error -32021 and the capabilities it needs; on a 2025-era connection it
+  // stays an isError tool result. The hint wrapper must hand the error back
+  // to the SDK's catch so that decision is the SDK's, not swallow it into a
+  // tool result on every era.
+  it('answers a modern call that needs a missing client capability with JSON-RPC -32021', async () => {
+    const mcp = start({ FIXTURE_NEEDS_CAPABILITY: '1' });
+    await mcp.request('server/discover');
+    const called = await mcp.request('tools/call', { name: 'needs_sampling', arguments: {} });
+    expect(called.result).toBeUndefined();
+    expect(called.error?.code).toBe(-32021);
+  });
+
+  it('keeps a legacy call that needs a missing client capability an isError tool result', async () => {
+    const mcp = start({ FIXTURE_NEEDS_CAPABILITY: '1' });
+    const initialized = await mcp.request(
+      'initialize',
+      { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'old', version: '0' } },
+      null,
+    );
+    expect(initialized.error).toBeUndefined();
+    mcp.notify('notifications/initialized');
+    const called = await mcp.request('tools/call', { name: 'needs_sampling', arguments: {} }, null);
+    expect(called.error).toBeUndefined();
+    expect(called.result?.isError).toBe(true);
+    expect((called.result?.content as { text: string }[])[0]!.text).toContain('sampling');
+  });
+
   // `legacy: 'serve'` is the default for exactly this reason: a 2025-era host
   // opens with a claim-less `initialize`, and 'reject' would drop it.
   it('still serves a 2025-era initialize opening', async () => {
