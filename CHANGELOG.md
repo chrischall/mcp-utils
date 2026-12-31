@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.17.2](https://github.com/chrischall/mcp-utils/compare/v3.17.1...v3.17.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump minimatch from 11.0.12 to 11.0.31 in the security group across 1 directory ([#488](https://github.com/chrischall/mcp-utils/issues/488)) ([f4a22e0](https://github.com/chrischall/mcp-utils/commit/f4a22e0e24d1f17bc70837d0597a90fb30bd4ae4))
+
+
+### Documentation
+
+* **skill:** set the squash commit body to BLANK, not PR_BODY ([#491](https://github.com/chrischall/mcp-utils/issues/491)) ([89b22c1](https://github.com/chrischall/mcp-utils/commit/89b22c1d392fe1e22051e57b6d01699539b58290))
+* **skill:** turn on private vulnerability reporting for public repos ([#490](https://github.com/chrischall/mcp-utils/issues/490)) ([2309483](https://github.com/chrischall/mcp-utils/commit/2309483f1d3d5230f4663c5c6fea0d867e7db5de))
+
 ## [3.17.1](https://github.com/chrischall/mcp-utils/compare/v3.17.0...v3.17.1) (2026-12-22)
 
 
